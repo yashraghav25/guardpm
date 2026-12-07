@@ -202,17 +202,19 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 
 ## Inventory and fetch (M7–M8)
 
-### M7 — Lockfile inventory and `ci --plan`
+### M7 — Lockfile inventory and `ci --plan` ✅
+
+**Status:** done 2026-12-07 (commit 1dad986). CI run 47862679525 is green on both runners. Also clarified spec D4/D14: `file:` tarballs are allowed anywhere (integrity-pinned); `file:` folder links are refused.
 
 **Blocked by:** M6.
 **Delivers:** `guardpm ci --plan` lists which packages have install scripts.
 
-- [ ] Parse lockfile v2 and v3 `packages` entries into inventory items (path, name, version, integrity, optional, scripted)
-- [ ] The `binding.gyp` rule from spec D4: scripted if `hasInstallScript`, **or** `binding.gyp` is present with no `preinstall`/`install` script. M1 showed the lockfile flag is `false` for `binding.gyp`-only packages. Tests must cover `binding.gyp`-only, `binding.gyp` + `postinstall`, and `binding.gyp` + `install` (no implicit step).
-- [ ] Read explicit `false` denials from the root `package.json`'s `allowScripts` (spec D16). `--plan` shows those packages as `denied-by-npm-policy`.
-- [ ] Refusals with exit code 2 and clear messages: missing lockfile, v1 lockfile, workspaces, git, remote tarball, or `file:` outside the project (D14)
-- [ ] `guardpm ci --plan` prints the scripted packages and runs nothing
-- [ ] Table-driven unit tests over sample lockfiles, plus one end-to-end test on a fixture project
+- [x] Parse lockfile v2 and v3 `packages` entries into inventory items (path, name, version, integrity, optional, scripted)
+- [x] The `binding.gyp` rule from spec D4: scripted if `hasInstallScript`, **or** `binding.gyp` is present with no `preinstall`/`install` script. M1 showed the lockfile flag is `false` for `binding.gyp`-only packages. Tests must cover `binding.gyp`-only, `binding.gyp` + `postinstall`, and `binding.gyp` + `install` (no implicit step).
+- [x] Read explicit `false` denials from the root `package.json`'s `allowScripts` (spec D16). `--plan` shows those packages as `denied-by-npm-policy`.
+- [x] Refusals with exit code 2 and clear messages: missing lockfile, v1 lockfile, workspaces, git, remote tarball, or `file:` folder links (D14, as clarified in M7)
+- [x] `guardpm ci --plan` prints the scripted packages and runs nothing
+- [x] Table-driven unit tests over sample lockfiles, plus one end-to-end test on a fixture project
 
 **Review focus:** the refusal rules, which are a security boundary.
 **Provisional commit:** `feat(lockfile): inventory scripted packages and add ci --plan`

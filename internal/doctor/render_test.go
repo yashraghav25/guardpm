@@ -32,6 +32,26 @@ func TestRenderLayout(t *testing.T) {
 	}
 }
 
+func TestRenderProblems(t *testing.T) {
+	rep := Report{Results: []Result{
+		{Name: "Platform", Status: OK, Detail: "linux/amd64"},
+		{Name: "User namespaces", Status: Fail, Detail: "bwrap could not start", Cause: "restricted", Fix: "run setup"},
+		{Name: "Nested sandbox", Status: Skipped, Detail: "skipped"},
+		{Name: "Inner hardening", Status: Warn, Detail: "unavailable", Fix: "upgrade"},
+	}}
+	var b strings.Builder
+	RenderProblems(&b, rep)
+	want := `  ❌ User namespaces: bwrap could not start
+      cause: restricted
+      fix:   run setup
+  ⚠️  Inner hardening: unavailable
+      fix:   upgrade
+`
+	if got := b.String(); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestVerdict(t *testing.T) {
 	tests := []struct {
 		statuses []Status

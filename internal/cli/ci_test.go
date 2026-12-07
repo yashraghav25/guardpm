@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/yashraghav25/guardpm/internal/doctor"
 	"github.com/yashraghav25/guardpm/internal/lockfile"
+	pipeline "github.com/yashraghav25/guardpm/internal/run"
 )
 
 func inProject(t *testing.T, files map[string]string) {
@@ -42,10 +45,23 @@ func TestCIPlanExitCodes(t *testing.T) {
 			t.Errorf("code %d, stdout %q, stderr %q", code, stdout, stderr)
 		}
 	})
-	t.Run("install without --plan isn't implemented yet", func(t *testing.T) {
-		code, _, stderr := run("ci")
-		if code != ExitEnvUsage || !strings.Contains(stderr, "--plan") {
-			t.Errorf("code %d, stderr %q", code, stderr)
+	t.Run("install maps run outcomes to exit codes", func(t *testing.T) {
+		inProject(t, map[string]string{
+			"package.json":      `{"name":"app","version":"1.0.0"}`,
+			"package-lock.json": `{"lockfileVersion":3,"packages":{"":{}}}`,
+		})
+		saved := newRunEnv
+		t.Cleanup(func() { newRunEnv = saved })
+		for npmExit, wantCode := range map[int]int{0: ExitOK, 1: ExitEnvUsage} {
+			newRunEnv = func(dir string) pipeline.Env {
+				e := pipeline.System(dir)
+				e.Doctor = func() doctor.Report { return doctor.Report{} }
+				e.Npm = func(_, _ []string, _, _ io.Writer) (int, error) { return npmExit, nil }
+				return e
+			}
+			if code, _, stderr := run("ci"); code != wantCode {
+				t.Errorf("npm exit %d: guardpm exit %d, want %d; stderr %q", npmExit, code, wantCode, stderr)
+			}
 		}
 	})
 	t.Run("unknown argument", func(t *testing.T) {

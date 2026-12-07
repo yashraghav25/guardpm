@@ -9,10 +9,14 @@ import (
 	"text/tabwriter"
 
 	"github.com/yashraghav25/guardpm/internal/lockfile"
+	pipeline "github.com/yashraghav25/guardpm/internal/run"
 )
 
-// getwd is swapped out in tests.
-var getwd = os.Getwd
+// getwd and newRunEnv are swapped out in tests.
+var (
+	getwd     = os.Getwd
+	newRunEnv = pipeline.System
+)
 
 func runCI(args []string, stdout, stderr io.Writer) int {
 	plan := false
@@ -25,15 +29,20 @@ func runCI(args []string, stdout, stderr io.Writer) int {
 			return ExitEnvUsage
 		}
 	}
-	if !plan {
-		fmt.Fprintln(stderr, "guardpm ci: installing isn't implemented yet (milestone M8); run `guardpm ci --plan` to see what would run")
-		return ExitEnvUsage
-	}
-
 	wd, err := getwd()
 	if err != nil {
 		fmt.Fprintf(stderr, "guardpm ci: can't read the current folder: %v\n", err)
 		return ExitEnvUsage
+	}
+	if !plan {
+		switch pipeline.CI(newRunEnv(wd), stdout, stderr) {
+		case pipeline.OK:
+			return ExitOK
+		case pipeline.Incomplete:
+			return ExitBlocked
+		default:
+			return ExitEnvUsage
+		}
 	}
 	inv, err := lockfile.Load(os.DirFS(wd))
 	var scope *lockfile.ScopeError

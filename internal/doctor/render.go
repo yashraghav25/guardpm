@@ -40,6 +40,26 @@ func Render(w io.Writer, rep Report) {
 	io.WriteString(w, b.String())
 }
 
+// RenderProblems writes only the warnings and failures, each with its cause
+// and fix: the compact form other commands show when their preflight finds
+// something (e.g. `guardpm ci`).
+func RenderProblems(w io.Writer, rep Report) {
+	var b strings.Builder
+	for _, r := range rep.Results {
+		if r.Status != Warn && r.Status != Fail {
+			continue
+		}
+		fmt.Fprintf(&b, "  %s %s: %s\n", symbols[r.Status], r.Name, r.Detail)
+		if r.Cause != "" {
+			fmt.Fprintf(&b, "      cause: %s\n", r.Cause)
+		}
+		if r.Fix != "" {
+			fmt.Fprintf(&b, "      fix:   %s\n", r.Fix)
+		}
+	}
+	io.WriteString(w, b.String())
+}
+
 func verdict(rep Report) string {
 	fails, warns := rep.Count(Fail), rep.Count(Warn)
 	switch {
