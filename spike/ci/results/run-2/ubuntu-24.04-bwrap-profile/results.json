@@ -1,0 +1,291 @@
+{
+  "env": [
+    {
+      "Name": "date",
+      "Value": "2026-12-07T14:24:09Z"
+    },
+    {
+      "Name": "ci",
+      "Value": "GitHub Actions (ubuntu24 20261129.29.1)"
+    },
+    {
+      "Name": "os",
+      "Value": "Ubuntu 24.04.5 LTS"
+    },
+    {
+      "Name": "kernel",
+      "Value": "7.0.0-1018-aws x86_64"
+    },
+    {
+      "Name": "bwrap",
+      "Value": "bubblewrap 0.9.0"
+    },
+    {
+      "Name": "go",
+      "Value": "go1.27.4"
+    },
+    {
+      "Name": "node",
+      "Value": "v26.14.0"
+    },
+    {
+      "Name": "landlock ABI",
+      "Value": "8"
+    },
+    {
+      "Name": "kernel.apparmor_restrict_unprivileged_userns",
+      "Value": "1"
+    },
+    {
+      "Name": "user.max_user_namespaces",
+      "Value": "55554"
+    },
+    {
+      "Name": "kernel.io_uring_disabled",
+      "Value": "0"
+    }
+  ],
+  "results": [
+    {
+      "id": "P0",
+      "question": "Can the OUTER sandbox start at all (one level of bwrap with the planned flags)?",
+      "status": "PASS",
+      "observed": "yes"
+    },
+    {
+      "id": "P1",
+      "question": "Does bwrap start nested inside bwrap with the planned flags on both layers, and is the inner sandbox isolated (no /mnt, no real home, no outer run folder, no network, clean env)?",
+      "status": "PASS",
+      "observed": "hosthome=absent, inner=ok, mnt=absent, net=blocked, outer_run=absent; env vars: HOME PATH PWD",
+      "details": [
+        "exit 0 in 7ms"
+      ]
+    },
+    {
+      "id": "P1b",
+      "question": "Inner sandbox WITHOUT --disable-userns: can a script create its own user namespace / sandbox?",
+      "status": "INFO",
+      "observed": "userns=allowed, bwrap=allowed",
+      "details": [
+        "exit 0 in 7ms"
+      ]
+    },
+    {
+      "id": "P1c",
+      "question": "Inner sandbox WITH --unshare-user --disable-userns (outer unchanged): does it still start, and are further namespaces blocked for the script?",
+      "status": "PASS",
+      "observed": "bwrap=blocked, inner=ok, userns=blocked",
+      "details": [
+        "exit 0 in 6ms"
+      ]
+    },
+    {
+      "id": "P2",
+      "question": "Landlock ABI on the host, and inside a nested sandbox?",
+      "status": "PASS",
+      "observed": "host ABI 8, nested ABI 8",
+      "details": [
+        "exit 0 in 5ms"
+      ]
+    },
+    {
+      "id": "P3a",
+      "question": "Landlock EXECUTE inside a nested sandbox: with only sh, node and the ELF loader allowed, do node and sh work while /usr/bin/cat and a freshly dropped binary are denied?",
+      "status": "PASS",
+      "observed": "cat=denied, dropped=denied, node=ok",
+      "details": [
+        "exec allow: [/usr/bin/dash /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 /opt/hostedtoolcache/node/26.14.0/x64/bin/node]; write allow: []",
+        "exit 0 in 28ms"
+      ]
+    },
+    {
+      "id": "P3b",
+      "question": "Is the ELF loader (ld-linux) itself subject to Landlock EXECUTE? node allowed, loader NOT allowed.",
+      "status": "INFO",
+      "observed": "node failed to start: the ELF loader IS subject to Landlock EXECUTE and must be allowed",
+      "details": [
+        "exec allow: [/opt/hostedtoolcache/node/26.14.0/x64/bin/node]; write allow: []",
+        "exit 1 in 6ms; stderr: sbxprobe landlock-exec: permission denied"
+      ]
+    },
+    {
+      "id": "P3c",
+      "question": "Same as P3b but with the loader allowed: does node run?",
+      "status": "PASS",
+      "observed": "node=ok",
+      "details": [
+        "exec allow: [/opt/hostedtoolcache/node/26.14.0/x64/bin/node /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]; write allow: []",
+        "exit 0 in 26ms"
+      ]
+    },
+    {
+      "id": "P3d",
+      "question": "Landlock write rules: writes allowed beneath /tmp and /dev/null only. Is /tmp writable, the fake home not, /dev/null still usable?",
+      "status": "PASS",
+      "observed": "devnull=ok, home=denied, tmp=ok",
+      "details": [
+        "exec allow: [/usr/bin/dash /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]; write allow: [/tmp /dev/null]",
+        "exit 0 in 6ms"
+      ]
+    },
+    {
+      "id": "P3e",
+      "question": "If write rules are on but /dev/null is NOT explicitly allowed, can scripts still redirect to /dev/null?",
+      "status": "INFO",
+      "observed": "devnull=denied: /dev/null must be in the write allowlist when write rules are on",
+      "details": [
+        "exec allow: [/usr/bin/dash /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]; write allow: [/tmp]",
+        "exit 0 in 6ms; stderr: /bin/sh: 1: cannot create /dev/null: Permission denied"
+      ]
+    },
+    {
+      "id": "P3f",
+      "question": "A shell script inside the package folder (/tmp/pkg/hello.sh): denied when run directly (no EXECUTE on the folder), but allowed as `sh hello.sh`?",
+      "status": "PASS",
+      "observed": "direct=denied, via_sh=ok",
+      "details": [
+        "exec allow: [/usr/bin/dash /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]; write allow: []",
+        "exit 0 in 7ms"
+      ]
+    },
+    {
+      "id": "P3g",
+      "question": "Same script with EXECUTE granted beneath the package folder: does it run directly?",
+      "status": "PASS",
+      "observed": "direct=ok",
+      "details": [
+        "exec allow: [/usr/bin/dash /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 /tmp/pkg]; write allow: []",
+        "exit 0 in 7ms"
+      ]
+    },
+    {
+      "id": "P4-baseline",
+      "question": "Without any seccomp filter, what do ptrace/keyctl/io_uring return inside the nested sandbox? (reference for P4a–c)",
+      "status": "INFO",
+      "observed": "ptrace=ESRCH keyctl=ok io_uring=ok",
+      "details": [
+        "exit 0 in 5ms"
+      ]
+    },
+    {
+      "id": "P4a",
+      "question": "seccomp filter \"ptrace-only\" (smallest possible hardening) on the OUTER sandbox: can the inner bwrap still start?",
+      "status": "PASS",
+      "observed": "inner started; ptrace=EPERM keyctl=ok io_uring=ok",
+      "details": [
+        "exit 0 in 5ms"
+      ]
+    },
+    {
+      "id": "P4b",
+      "question": "seccomp filter \"hardening\" (a realistic default-deny list for install scripts (no namespace-related syscalls)) on the OUTER sandbox: can the inner bwrap still start?",
+      "status": "PASS",
+      "observed": "inner started; ptrace=EPERM keyctl=EPERM io_uring=EPERM — newly blocked vs baseline: keyctl=true io_uring=true",
+      "details": [
+        "exit 0 in 5ms"
+      ]
+    },
+    {
+      "id": "P4c",
+      "question": "seccomp filter \"block-userns\" (control: what a typical container profile does; nesting is expected to FAIL) on the OUTER sandbox: can the inner bwrap still start?",
+      "status": "PASS",
+      "observed": "inner failed to start, as expected for this control: bwrap: No permissions to create new namespace, likely because the kernel does not allow non-privileged user namespaces. See \u003chttps://deb.li/bubblewrap\u003e or \u003cfile:///usr/share/doc/bubblewrap/README.Debian.gz\u003e.",
+      "details": [
+        "exit 1 in 3ms; stderr: bwrap: No permissions to create new namespace, likely because the kernel does not allow non-privileged user namespaces. See \u003chttps://deb.li/bubblewrap\u003e or \u003cfile:///usr/share/doc/bubblewrap/README.Debian.gz\u003e."
+      ]
+    },
+    {
+      "id": "P5a",
+      "question": "Host Unix socket → outer run folder → inner (--ro-bind of the single socket file) → loopback forwarder: does an HTTP request from the inner sandbox reach the host?",
+      "status": "PASS",
+      "observed": "body=hello-from-host-via-pkgA.sock/hello, outer_run=absent; host server saw 1 request(s)",
+      "details": [
+        "exit 0 in 6ms"
+      ]
+    },
+    {
+      "id": "P5b",
+      "question": "Host Unix socket → outer run folder → inner (--bind of the single socket file) → loopback forwarder: does an HTTP request from the inner sandbox reach the host?",
+      "status": "PASS",
+      "observed": "body=hello-from-host-via-pkgA.sock/hello, outer_run=absent; host server saw 1 request(s)",
+      "details": [
+        "exit 0 in 110ms"
+      ]
+    },
+    {
+      "id": "P6a",
+      "question": "Decoy ~/.aws/credentials bind-mounted into the inner sandbox; script does: stat only (`[ -e ]`). Does the HOST-side inotify watcher see it?",
+      "status": "PASS",
+      "observed": "credentials opened=false; no events",
+      "details": [
+        "exit 0 in 5ms"
+      ]
+    },
+    {
+      "id": "P6b",
+      "question": "Decoy ~/.aws/credentials bind-mounted into the inner sandbox; script does: list the directory (`ls ~/.aws`). Does the HOST-side inotify watcher see it?",
+      "status": "PASS",
+      "observed": "credentials opened=false; events: .aws:OPEN|ISDIR",
+      "details": [
+        "exit 0 in 7ms"
+      ]
+    },
+    {
+      "id": "P6c",
+      "question": "Decoy ~/.aws/credentials bind-mounted into the inner sandbox; script does: read with `cat`. Does the HOST-side inotify watcher see it?",
+      "status": "PASS",
+      "observed": "credentials opened=true; events: .aws/credentials:OPEN, credentials:OPEN, credentials:ACCESS, credentials:CLOSE_NOWRITE",
+      "details": [
+        "exit 0 in 7ms"
+      ]
+    },
+    {
+      "id": "P6d",
+      "question": "Decoy ~/.aws/credentials bind-mounted into the inner sandbox; script does: read with node `fs.readFileSync`. Does the HOST-side inotify watcher see it?",
+      "status": "PASS",
+      "observed": "credentials opened=true; events: .aws/credentials:OPEN, credentials:OPEN, credentials:ACCESS, credentials:CLOSE_NOWRITE",
+      "details": [
+        "exit 0 in 31ms"
+      ]
+    },
+    {
+      "id": "P7a",
+      "question": "A script starts a detached background process (setsid … \u0026) and exits normally. Is that process gone once the sandboxes exit?",
+      "status": "PASS",
+      "observed": "no process left behind",
+      "details": [
+        "exit 0 in 6ms"
+      ]
+    },
+    {
+      "id": "P7b",
+      "question": "Scripts still running (one detached with setsid) when guardpm kills the OUTER bwrap from the host. Is everything inside both layers gone?",
+      "status": "PASS",
+      "observed": "2 sandboxed sleep process(es) before kill, 0 after"
+    },
+    {
+      "id": "P8a",
+      "question": "Start-up cost of ONE bwrap sandbox running /usr/bin/true (host baseline)",
+      "status": "INFO",
+      "observed": "p50 2.3 ms, p95 2.5 ms, max 2.6 ms over 100 runs (0 failed)"
+    },
+    {
+      "id": "P8b",
+      "question": "Fresh outer + inner sandbox per run (worst case; guardpm starts the outer once per install)",
+      "status": "INFO",
+      "observed": "p50 4.4 ms, p95 4.7 ms, max 5.0 ms over 100 runs (0 failed)"
+    },
+    {
+      "id": "P8c",
+      "question": "Inner sandbox started from inside an existing outer sandbox (the real per-script cost)",
+      "status": "INFO",
+      "observed": "p50 2.3 ms, p95 2.4 ms, max 2.7 ms over 100 runs (0 failed)"
+    },
+    {
+      "id": "P8d",
+      "question": "Inner sandbox + Landlock exec wrapper, from inside the outer (per-script cost incl. __exec)",
+      "status": "PASS",
+      "observed": "p50 3.3 ms, p95 3.6 ms, max 3.8 ms over 100 runs (0 failed) — benchmark target p50 \u003c 50 ms, p95 \u003c 150 ms"
+    }
+  ]
+}

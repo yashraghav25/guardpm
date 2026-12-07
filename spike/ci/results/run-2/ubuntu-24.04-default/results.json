@@ -1,0 +1,59 @@
+{
+  "env": [
+    {
+      "Name": "date",
+      "Value": "2026-12-07T14:24:10Z"
+    },
+    {
+      "Name": "ci",
+      "Value": "GitHub Actions (ubuntu24 20261129.29.1)"
+    },
+    {
+      "Name": "os",
+      "Value": "Ubuntu 24.04.5 LTS"
+    },
+    {
+      "Name": "kernel",
+      "Value": "7.0.0-1018-aws x86_64"
+    },
+    {
+      "Name": "bwrap",
+      "Value": "bubblewrap 0.9.0"
+    },
+    {
+      "Name": "go",
+      "Value": "go1.27.4"
+    },
+    {
+      "Name": "node",
+      "Value": "v26.14.0"
+    },
+    {
+      "Name": "landlock ABI",
+      "Value": "8"
+    },
+    {
+      "Name": "kernel.apparmor_restrict_unprivileged_userns",
+      "Value": "1"
+    },
+    {
+      "Name": "user.max_user_namespaces",
+      "Value": "55554"
+    },
+    {
+      "Name": "kernel.io_uring_disabled",
+      "Value": "0"
+    }
+  ],
+  "results": [
+    {
+      "id": "P0",
+      "question": "Can the OUTER sandbox start at all (one level of bwrap with the planned flags)?",
+      "status": "FAIL",
+      "observed": "no: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted (no other probe can run, so none were attempted)",
+      "details": [
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    }
+  ]
+}

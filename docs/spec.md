@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v3: design settled through three grilling rounds; spike findings applied from M1 (S1–S8) and M2 (T1–T7), see [spike-results.md](spike-results.md); M3 (CI go/no-go) pending |
+| **Status** | v1.0, ready to implement: design settled through three grilling rounds; spike complete with findings from M1 (S1–S8) and M2 (T1–T7) and the M3 verdict **GO nested** (U1/U2 → D18), see [spike-results.md](spike-results.md) |
 | **Date** | 2026-12-07 |
 | **Scope** | npm install-time scripts, on Linux only |
 | **Companion docs** | [milestones.md](milestones.md) · [benchmarks.md](benchmarks.md) |
@@ -93,7 +93,7 @@ From the user's perspective:
 
 30. As a CI maintainer, I want `guardpm ci --frozen-policy` to fail the pipeline if the policy file would change in any way, so that new behaviour is only ever approved by a human in a reviewed commit.
 31. As a CI maintainer, I want a machine-readable JSON report and well-defined exit codes, so that pipelines and bots can act on the result.
-32. As a CI maintainer, I want guardpm to work on GitHub Actions' `ubuntu-24.04` runner without sudo, so that adopting it is a one-line change to the workflow.
+32. As a CI maintainer, I want guardpm to work on GitHub Actions' `ubuntu-24.04` runner with one documented setup step (`sudo guardpm setup`, next to installing bubblewrap) and no other privileges, so that adopting it is a small, reviewable change to the workflow.
 
 **Reviewer**
 
@@ -133,22 +133,20 @@ npm behaviour the design depends on was verified by spike M1 on npm 11.21.3. The
 
 Sandbox feasibility results so far:
 
-| Check | WSL2 result | GitHub `ubuntu-24.04` |
-|---|---|---|
-| Unprivileged user and network namespaces | ✅ Work without sudo | ⏳ Spike M3 |
-| AppArmor restriction on unprivileged user namespaces | Not active | **Active**, so this is the main risk for nesting |
-| bwrap sandbox: no network, real home and `/mnt/c` hidden | ✅ | ⏳ M3 |
-| **bwrap nested inside bwrap** | ✅ Works (checked twice) | ⏳ M3 |
-| Inner sandbox has no network | ✅ | ⏳ M3 |
-| Node runs inside the sandbox | ✅ | ⏳ M3 |
-| Landlock | ✅ ABI 7 on the host and inside a nested sandbox (M2) | ⏳ M3 |
-| Nesting with a seccomp hardening filter on the outer sandbox | ✅ Works. Blocking `clone(CLONE_NEWUSER)` breaks it, as expected (M2) | ⏳ M3 |
-| Landlock exec and write rules inside a nested bwrap | ✅ Work. The ELF loader must be allowed (M2) | ⏳ M3 |
-| Socket → both layers → loopback forwarder | ✅ Works with `--ro-bind` of the socket file (M2) | ⏳ M3 |
-| Host inotify on a bind-mounted decoy | ✅ Sees reads through both layers (M2) | ⏳ M3 |
-| Per-script sandbox start (inner + Landlock) | ✅ p50 ≈ 4.4 ms, p95 ≈ 5 ms (M2) | ⏳ M3 |
+| Check | WSL2 (M2) | GitHub `ubuntu-24.04`, as shipped (M3) | GitHub `ubuntu-24.04` + AppArmor profile for bwrap (M3) | GitHub `ubuntu-22.04` (M3) |
+|---|---|---|---|---|
+| AppArmor restriction on unprivileged user namespaces | Not active | **Active** (`=1`), no profile for bwrap | Active, with the `guardpm-bwrap` profile loaded | Not active |
+| bubblewrap / Landlock ABI | 0.9.0 / 7 | 0.9.0 / 8 | 0.9.0 / 8 | **0.6.1** / 4 |
+| **One level of bwrap** | ✅ | ❌ `loopback: Failed RTM_NEWADDR: Operation not permitted` | ✅ | ✅ |
+| **bwrap nested inside bwrap**, isolated, no network | ✅ | ❌ (no level works) | ✅ | ✅ |
+| Inner `--disable-userns` | ✅ | ❌ | ✅ | ❌ bwrap 0.6.1 doesn't have the option (added in 0.8.0) |
+| Landlock exec and write rules in a nested sandbox | ✅ | ❌ | ✅ | ✅ |
+| seccomp hardening on the outer sandbox, nesting still works | ✅ | ❌ | ✅ | ✅ |
+| Socket → both layers → forwarder; host inotify on decoys; teardown | ✅ | ❌ | ✅ | ✅ |
+| Per-script start (inner + Landlock), p50 / p95 | 4.4 / 5 ms | — | 3.3 / 3.6 ms | 4.5 / 5.0 ms |
+| M1 npm behaviour | as documented | same (npm is unaffected) | same | same |
 
-**Go/no-go gate.** Milestones M1–M3 are a spike: tests only, no product code. Their results are written back into this table and into D13. If nesting works on both platforms, the nested design (D3) stands. If not, the broker fallback (D13) replaces nesting.
+**Go/no-go gate.** Milestones M1–M3 are a spike: tests only, no product code. Their results are written into this table and into D13. **Outcome: GO for the nested design (D3), on the condition in D18.** Evidence is in [spike-results.md](spike-results.md#m3--ci-run-and-gono-go).
 
 ### D2. Language and packaging
 
@@ -173,7 +171,7 @@ your machine (host)
 
 **Phases of `guardpm ci`:**
 
-0. **Preflight.** Require `package.json` plus `package-lock.json` with `lockfileVersion` ≥ 2. Refuse anything outside MVP scope (D14). Check sandbox support (the same checks as `doctor`). Refuse to run as root.
+0. **Preflight.** Require `package.json` plus `package-lock.json` with `lockfileVersion` ≥ 2. Refuse anything outside MVP scope (D14). Check sandbox support (the same checks as `doctor`). If the host restricts user namespaces and `guardpm setup` hasn't been run, stop with the fix (D18). Refuse to run as root.
 1. **Fetch.** Run `npm ci --ignore-scripts` on the host. This uses the network and the user's real npm configuration, so private registries keep working, but no package code runs.
 2. **Inventory and decide.** List every scripted package from the lockfile and the installed folders (D4), and read npm's `allowScripts` denials (D16). Look up each package in the policy (D5) to get its effective permissions and status.
 3. **Run scripts.** Prepare per-package decoy homes, proxy sockets and the run log, then start the outer sandbox running `npm rebuild --script-shell=<shim> --dangerously-allow-all-scripts` (D16). For each dependency script, the shim starts an inner sandbox with that package's permissions (D6–D10). `npm rebuild` also hands the shim the **root project's** `preinstall`/`install`/`postinstall`, mixed in with the dependencies' scripts (M1 finding). The shim **skips them** (exit 0, logged as `deferred-root`) so that phase 5 runs them in `npm ci`'s order. **When npm exits, for any reason, guardpm kills the whole outer sandbox before reading any results**, because npm abandons in-flight scripts when it fails (M1 finding F1).
@@ -284,7 +282,7 @@ The shim starts the inner sandbox. It's a nested bwrap, followed by guardpm's in
 - **`execOwnFiles` (off by default):** adds execute **only beneath this package's own install folder**, so `"install": "./scripts/install.sh"` or a shipped helper binary can run. Without it those fail with a clear "tried to execute `<file>`" in the report, while `node install.js` and `sh ./script.sh` still work (M2 P3f/P3g). Granting it means the package can also run any binary it shipped or downloaded, so the report flags every package that has **both** `execOwnFiles` and network access: that pair can download and run a program.
 - **Writes:** Landlock also limits filesystem writes to the package's own folder, its private `/tmp`, and **`/dev/null`**, as a second layer behind the bind mounts. Without `/dev/null`, every `> /dev/null` in a script fails (M2 P3e).
 
-**Namespaces:** the inner sandbox adds `--unshare-user --disable-userns`. Without it, M2 showed a script could create user namespaces and even start **its own bwrap sandbox** (P1b). With it, both are refused and the inner sandbox still starts (P1c). The outer sandbox must keep user namespaces available (D6).
+**Namespaces:** the inner sandbox adds `--unshare-user --disable-userns`. Without it, M2 showed a script could create user namespaces and even start **its own bwrap sandbox** (P1b). With it, both are refused and the inner sandbox still starts (P1c). The outer sandbox must keep user namespaces available (D6). With bubblewrap older than 0.8.0, which lacks the option, the inner sandbox runs without it, and `doctor` and the report say this hardening is unavailable (D18, U2).
 
 **Limits:**
 - Each script gets a timeout, **10 minutes by default** and configurable with `--script-timeout`. When it expires, the whole inner sandbox is killed, including its PID namespace.
@@ -351,6 +349,7 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 | `guardpm install <pkg…> [same flags]` | Add dependencies with no package code running, then the same pipeline |
 | `guardpm approve <name> [--net HOST]… [--build-tools] [--exec-own] [--env NAME]… [--note TEXT]` | Grant permissions and pin the installed versions |
 | `guardpm doctor` | Check the environment: OS and kernel, bwrap present and version, unprivileged and nested user namespaces, the AppArmor restriction, Landlock ABI, node and npm versions and paths, **Node headers present for offline native builds (D6)**, not running as root, project not under `/mnt`. Every failed check comes with how to fix it. bwrap prints the same "No permissions to create new namespace" error whether Ubuntu's AppArmor restriction or a seccomp profile that blocks `clone(CLONE_NEWUSER)` caused it (for example inside a Docker container with its default profile; M2 P4c). So `doctor` reports the cause separately: it checks `kernel.apparmor_restrict_unprivileged_userns`, the `Seccomp:` line of `/proc/self/status`, and container markers. |
+| `sudo guardpm setup [--uninstall]` | One-time, privileged: on hosts that restrict unprivileged user namespaces, install (or remove) the AppArmor profile that lets bwrap create them (D18). On any other host, print "not needed" and change nothing. |
 | `guardpm version` | Print the version |
 
 `__shim`, `__exec` and `__forward` are hidden internal subcommands of the same binary.
@@ -387,7 +386,7 @@ If spike M3 shows that bwrap can't run nested on GitHub's `ubuntu-24.04` runner 
   - runs only that script
 - Everything else (D4–D12) stays the same. Choosing this fallback adds milestones (see milestones.md) but doesn't change the spec's behaviour.
 
-**Spike outcome:** _to be filled in by M3 — GO nested / GO broker / NO-GO._
+**Spike outcome (M3, 2026-12-07): GO nested.** Nesting worked everywhere a first level of bwrap worked: WSL2, GitHub `ubuntu-22.04`, and GitHub `ubuntu-24.04` with an AppArmor profile for bwrap. Where the first level failed (`ubuntu-24.04` as shipped), the broker wouldn't help, because it needs that same first level. The broker milestones (M13-B/C) are therefore **not needed**, and remain only as a documented fallback.
 
 ### D14. Out-of-scope inputs are refused, not ignored
 
@@ -397,7 +396,7 @@ If spike M3 shows that bwrap can't run nested on GitHub's `ubuntu-24.04` runner 
 - dependencies from git, remote tarball URLs, or `file:` links outside the project
 - `node_modules` that is a symlink, or a project folder under `/mnt`
 
-guardpm also refuses to run as root.
+guardpm also refuses to run as root. The only exception is `guardpm setup` (D18), which requires root and installs nothing but the AppArmor profile.
 
 ### D15. Module structure
 
@@ -417,6 +416,7 @@ These are deep modules with small interfaces. Logic is kept pure wherever possib
 | **report** | Run results → human text and JSON | Yes |
 | **cli** | Parse flags, dispatch commands, map results to exit codes | Mostly |
 | **doctor** | Environment checks with how-to-fix messages | No |
+| **setup** | Detect the AppArmor user-namespace restriction; install, load or remove the embedded `guardpm-bwrap` profile (D18) | No (root, file and AppArmor I/O) |
 
 ### D16. npm's own `allowScripts` (option A: guardpm is the authority, npm's denials are honoured)
 
@@ -438,6 +438,34 @@ guardpm keeps `npm ci`'s behaviour:
 - When the lockfile marks a package `optional` and its script **exits non-zero on its own**, the shim records `optional-failed` and exits 0 to npm. After phase 3, guardpm removes that package's install folder, and the report lists it.
 - When an optional package's script is stopped by guardpm (a hard block from a decoy or canary, a timeout, or a refused identity), it's treated exactly like a non-optional package: **the install fails**. Being optional never softens a security violation.
 - An optional package that fails under its current permissions is still reported as "needs approval" or "needs new permissions", so the user can tell "broken on this platform" apart from "wants more access".
+
+### D18. Hosts that restrict unprivileged user namespaces
+
+Decided 2026-12-07 (M3 decisions U1 and U2, both option A; evidence in [spike-results.md](spike-results.md#m3--ci-run-and-gono-go)).
+
+**The problem.** Ubuntu 23.10+ (including Ubuntu 24.04 desktops and GitHub's `ubuntu-24.04` runner) sets `kernel.apparmor_restrict_unprivileged_userns=1`. An ordinary program can still create a user namespace, but AppArmor removes its capabilities inside it. bwrap then fails at its very first step (`loopback: Failed RTM_NEWADDR: Operation not permitted`), so no sandbox of any depth can start. WSL2, Debian, Fedora and Ubuntu ≤ 23.04 aren't affected.
+
+**U1: the fix is a one-time `sudo guardpm setup`.**
+- **Where it acts:** only when AppArmor is enabled and the restriction is `1`. Otherwise it prints "not needed" and changes nothing.
+- **What it installs:** the `guardpm-bwrap` profile, embedded in the guardpm binary and identical to the one tested in M3 run 2. It's written to `/etc/apparmor.d/guardpm-bwrap` and loaded with `apparmor_parser -r`.
+- **What the profile grants:** only the `userns` permission, and only to the bwrap binary guardpm uses (`/usr/bin/bwrap` as tested). That binary stays otherwise unconfined, exactly as it is today. If bwrap lives at a different path, the profile names that path instead and `setup` says it hasn't been tested there.
+- **Before acting**, it prints the profile and the exact commands it will run. Running it again is harmless (idempotent).
+- **`--uninstall`** removes and unloads the profile (`apparmor_parser -R`).
+- **Without root**, it refuses and shows the `sudo` command. It's the **only** guardpm command that accepts root (D14).
+- **It doesn't check its own work as root**, because the restriction doesn't apply to root. It tells the user to run `guardpm doctor` as their normal user afterwards.
+- **Trade-off, stated in the README:** with the profile loaded, any local program can use bwrap to create capable user namespaces. That's the normal situation on Debian, Fedora, older Ubuntu and WSL. Turning the restriction off machine-wide with `sysctl` is documented as **not recommended**.
+
+**How the restriction is detected.** Without root, `doctor` and the preflight can't read the list of loaded AppArmor profiles, so they test what matters directly:
+- They start a minimal one-level bwrap.
+- If it fails and `kernel.apparmor_restrict_unprivileged_userns` is `1`, they report "this host restricts user namespaces; run `sudo guardpm setup` once".
+- Every other cause of that failure (a seccomp or container profile, M2 T5; user namespaces disabled) gets its own message.
+
+**On CI:** the README's GitHub Actions example adds `sudo guardpm setup` right after installing bubblewrap. guardpm's own CI does the same for its integration tests on `ubuntu-24.04` (milestone M4/M5b).
+
+**U2: bubblewrap older than 0.8.0 degrades with a warning.**
+- Older bwrap (e.g. 0.6.1 on Ubuntu 22.04) lacks `--disable-userns`. The inner sandbox then runs without it (D7).
+- `doctor` prints a warning, not a failure, and every report says "inner-sandbox namespace hardening unavailable (bubblewrap < 0.8.0)".
+- **What's affected:** containment of secrets, network and files doesn't depend on this flag. Run 2 showed everything else works on 0.6.1. Only a script's ability to create its own namespaces stays open.
 
 ---
 
@@ -492,6 +520,6 @@ CI runs both on every push. The test-only local HTTP server (the fake download h
 5. Malicious code planted in a package's own files runs later, when your app imports it. That's out of scope.
 6. Decoys can be told apart from real credentials by a clever enough attacker. The goal isn't to fool them, but to make sure real secrets are never reachable.
 
-**Security posture: fail closed everywhere.** guardpm never falls back to unsandboxed execution. A missing bwrap, missing Landlock (unless the M2 fallback is chosen), a failed namespace setup, an unknown package or a socket error all stop the install with code 2 or 1.
+**Security posture: fail closed everywhere.** guardpm never falls back to unsandboxed execution. A missing bwrap, missing Landlock, a failed namespace setup (including an Ubuntu host where `guardpm setup` hasn't been run), an unknown package or a socket error all stop the install with code 2 or 1. guardpm never asks for or uses root privileges, except in the explicit one-time `guardpm setup`.
 
 **Post-MVP order (provisional):** seccomp hardening → the broker (if it isn't already needed) → pip spec → only-new-packages optimisation for `install` → policy suggestions from tracing → a published GitHub Action.

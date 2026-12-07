@@ -20,6 +20,7 @@ Companion to [spec.md](spec.md). Benchmarks come after M28 and are in [benchmark
 | M3 | Spike: CI run and go/no-go | M1, M2 | Spike |
 | M4 | Go module skeleton, `version`, CI workflow | M3 | Foundation |
 | M5 | `guardpm doctor` | M4 | Foundation |
+| M5b | `sudo guardpm setup` (AppArmor profile for restricted hosts) | M5 | Foundation |
 | M6 | Test fixtures and end-to-end harness | M4 | Foundation |
 | M7 | Lockfile inventory and `ci --plan` | M6 | Inventory |
 | M8 | Fetch phase: preflight and `npm ci --ignore-scripts` | M5, M7 | Inventory |
@@ -43,7 +44,7 @@ Companion to [spec.md](spec.md). Benchmarks come after M28 and are in [benchmark
 | M26 | `guardpm install <pkg>` | M25 | UX |
 | M27 | Concurrency, interrupts and cleanup hardening | M26 | Hardening |
 | M28 | README, CI usage guide, known limitations | M27 | Docs |
-| M13-B / M13-C | Broker fallback *(only if M3 says GO broker)* | M12 | Conditional |
+| ~~M13-B / M13-C~~ | Broker fallback. **Not needed: M3 = GO nested.** Kept below for reference only. | — | — |
 
 Some work can happen in any order: M9 and M18 depend only on M4, and M11 only on M6. The table order is the recommended order.
 
@@ -109,15 +110,17 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Review focus:** the Landlock + nesting result and the seccomp + nesting result. These decide the D7 fallback.
 **Provisional commit:** `spike: verify nested bwrap, landlock, seccomp and inotify on WSL`
 
-### M3 — Spike: CI run and go/no-go
+### M3 — Spike: CI run and go/no-go ✅
+
+**Status:** done 2026-12-07, **GO nested**. It took three commits (workflow → run-1 evidence plus the AppArmor experiment → verdict) and two CI runs. On `ubuntu-24.04` as shipped, even one level of bwrap fails because of AppArmor. A `userns` profile for bwrap fixes it, and decisions U1/U2 became spec D18. See [spike-results.md](spike-results.md#m3--ci-run-and-gono-go).
 
 **Blocked by:** M1, M2.
 **Delivers:** the go/no-go decision.
 
-- [ ] A GitHub Actions workflow runs the M1 and M2 probes on `ubuntu-24.04` **without sudo or sysctl changes** (you create the GitHub repo and push)
-- [ ] If nesting fails there, record the exact error and the AppArmor state, and test whether `bwrap`'s own AppArmor profile changes the outcome
-- [ ] Spec D1's table is filled in for the CI column, and D13's "Spike outcome" is set to **GO nested**, **GO broker** or **NO-GO**, with reasons
-- [ ] If the outcome is GO broker: milestones M13-B and M13-C replace M13 (see the end of this file)
+- [x] A GitHub Actions workflow runs the M1 and M2 probes on `ubuntu-24.04` **without sudo or sysctl changes** (you create the GitHub repo and push). Sudo was used only for apt and, in the one experiment variant, to load the AppArmor profile. No sysctl changes.
+- [x] If nesting fails there, record the exact error and the AppArmor state, and test whether `bwrap`'s own AppArmor profile changes the outcome
+- [x] Spec D1's table is filled in for the CI column, and D13's "Spike outcome" is set to **GO nested**, **GO broker** or **NO-GO**, with reasons
+- [x] If the outcome is GO broker: milestones M13-B and M13-C replace M13 (see the end of this file). *Not needed: the outcome is GO nested.*
 
 **Review focus:** the decision paragraph in the spec.
 **Provisional commit:** `spike: run sandbox probes on GitHub Actions and record go/no-go`
@@ -134,7 +137,9 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 - [ ] A Go module with a `cmd/guardpm` entry point and an `internal/` package layout matching spec D15. Only packages that are actually used exist.
 - [ ] `guardpm version` and `guardpm help`. Unknown commands exit with code 2.
 - [ ] The exit-code constants from D12
-- [ ] A GitHub Actions workflow with a **unit** job (`go vet`, `go test ./...`) and an **integration** job (`-tags integration`, installs bubblewrap) on `ubuntu-24.04`. Neither job uses sudo for anything except apt.
+- [ ] A GitHub Actions workflow with a **unit** job (`go vet`, `go test ./...`) and an **integration** job (`-tags integration`, installs bubblewrap) on `ubuntu-24.04` **and** `ubuntu-22.04`. sudo is used only for apt, and on 24.04 to load the `guardpm-bwrap` AppArmor profile (spec D18). Until M5b ships `guardpm setup`, the workflow loads the profile file from the repo with `apparmor_parser`. Actions are pinned to commit SHAs, as in the spike workflow.
+- [ ] The AppArmor profile moves from `spike/ci/apparmor/` to a product location (e.g. `packaging/apparmor/guardpm-bwrap`), unchanged. That's the file M5b embeds.
+- [ ] The spike workflow is removed or limited to manual runs (`workflow_dispatch`), so spike probes no longer run on every push
 - [ ] A `Makefile` (or `justfile`) with `build`, `test` and `test-integration`
 
 **Review focus:** the package layout. It's hard to change later.
@@ -147,11 +152,29 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 
 - [ ] Checks: Linux, kernel version, bwrap present and its version, unprivileged user namespaces, **nested** namespaces, AppArmor restriction state, Landlock ABI, node and npm found (and not under `/mnt`), **Node headers at `<node prefix>/include/node/node.h`** (spec D6, M1 S5), not running as root, current project not under `/mnt`
 - [ ] When namespace creation fails, report **which cause**: AppArmor restriction, a seccomp filter (the `Seccomp:` line in `/proc/self/status`), or running in a container. Each needs a different fix, and bwrap's error message is identical for all of them (M2 P4c, spec D12).
-- [ ] Each check prints ✅ or ❌ and, when it fails, **how to fix it**. Exit code 0 when everything passes, 2 otherwise.
-- [ ] Integration test on WSL and CI. Unit tests for message formatting, with checks faked.
+- [ ] **Functional check first** (spec D18): start a minimal one-level and nested bwrap. If it fails while `kernel.apparmor_restrict_unprivileged_userns=1`, the fix shown is "run `sudo guardpm setup` once". Without root, doctor can't read the loaded AppArmor profiles, so it tests behaviour instead.
+- [ ] bubblewrap older than 0.8.0 gives a ⚠️ **warning**, not a failure: "inner-sandbox namespace hardening unavailable" (D18, U2)
+- [ ] Each check prints ✅, ⚠️ or ❌ and, when it fails, **how to fix it**. Exit code 0 when nothing failed (warnings allowed), 2 otherwise.
+- [ ] Integration test on WSL and CI (24.04 with the profile, and 22.04). Unit tests for message formatting, with checks faked, including the CI run-1 case "restriction on, no profile".
 
 **Review focus:** the fix-it messages, which are the first thing new users read.
 **Provisional commit:** `feat(doctor): check sandbox prerequisites with fix-it hints`
+
+### M5b — `sudo guardpm setup`
+
+**Blocked by:** M5.
+**Delivers:** Ubuntu 23.10+/24.04+ users, and GitHub's `ubuntu-24.04` runner, can enable guardpm with one documented command (spec D18, U1).
+
+- [ ] The profile from `packaging/apparmor/guardpm-bwrap` is embedded in the binary (`go:embed`). The installed file is byte-for-byte the CI-tested profile, apart from the bwrap path if it differs.
+- [ ] Without root: refuse, and show the exact `sudo` command. The only command that accepts root.
+- [ ] Not needed (AppArmor off or restriction `0`): print "not needed" and change nothing
+- [ ] Needed: print the profile and the exact commands, write `/etc/apparmor.d/guardpm-bwrap`, run `apparmor_parser -r`, then tell the user to run `guardpm doctor` as their normal user. Running it again is harmless.
+- [ ] `--uninstall`: `apparmor_parser -R` and remove the file
+- [ ] bwrap isn't at `/usr/bin/bwrap`: the profile names the real path, with a "not tested on this path" note
+- [ ] Tests: unit tests for the decision logic with the system faked; a CI integration test on `ubuntu-24.04` running `sudo guardpm setup`, then `guardpm doctor` passing as the runner user, then `--uninstall`, then `doctor` showing the fix again. The CI workflow switches from `apparmor_parser` to `sudo ./guardpm setup`.
+
+**Review focus:** this is the only privileged code path. Check what it writes and runs, and that it can't be pointed at other files.
+**Provisional commit:** `feat(setup): install the bwrap AppArmor profile on restricted hosts`
 
 ### M6 — Test fixtures and end-to-end harness
 
@@ -242,7 +265,7 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 - [ ] The internal `__exec` helper. For now it only sets up the environment and runs `sh -c`.
 - [ ] Timeout with whole-sandbox kill, and `--die-with-parent`
 - [ ] Integration property tests with hostile probes run **directly in the sandbox**: `reads-real-home`, `reads-mnt` and `writes-outside-own-dir` fail; `writes-own-dir` and `reads-own-deps` succeed; `forks-background` leaves no process behind; `exceeds-timeout` is killed
-- [ ] The inner sandbox uses `--unshare-user --disable-userns` (spec D7, M2 T3). A probe script that tries `unshare -U` or starts its own `bwrap` fails.
+- [ ] The inner sandbox uses `--unshare-user --disable-userns` (spec D7, M2 T3). A probe script that tries `unshare -U` or starts its own `bwrap` fails. With bubblewrap older than 0.8.0 the flag is left out and a warning is recorded for the report (D18, U2). An integration test on `ubuntu-22.04` covers this path.
 - [ ] Reuse the M2 spike's mount layout (`spike/sandbox-probes/sandbox.go`) as the reference, rewritten as product code. Never import from `spike/`.
 
 **Review focus:** the mount list. Anything mounted is visible to malware.
@@ -477,7 +500,8 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Delivers:** the MVP is usable by someone other than us.
 
 - [ ] README: what guardpm protects and doesn't (the spec's Further Notes limitations, stated plainly), install, quick start, `approve` workflow, policy file reference
-- [ ] A GitHub Actions usage example with `--frozen-policy`
+- [ ] A GitHub Actions usage example with `--frozen-policy`, including the `sudo guardpm setup` step after installing bubblewrap (D18)
+- [ ] An "Ubuntu 24.04 and newer" section: why `guardpm setup` is needed, exactly what the profile grants, the trade-off, how to `--uninstall`, and why turning the restriction off with `sysctl` isn't recommended
 - [ ] Troubleshooting from `doctor` failures
 
 **Review focus:** the limitations section. It must not oversell.

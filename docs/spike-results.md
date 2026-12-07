@@ -7,7 +7,7 @@ Evidence for the assumptions in [spec.md](spec.md), gathered by milestones M1–
 |---|---|
 | M1 — npm behaviour probes | ✅ Done (WSL), 2026-12-07 |
 | M2 — sandbox primitives on WSL | ✅ Done (WSL), 2026-12-07 |
-| M3 — CI run and go/no-go | 🔶 In progress: run 1 done (finding below), run 2 (AppArmor profile experiment) pending |
+| M3 — CI run and go/no-go | ✅ **GO nested**, 2026-12-07 (two CI runs). Conditions decided (U1/U2 → spec D18). **The spike phase is complete.** |
 
 ---
 
@@ -172,6 +172,41 @@ Evidence: [`spike/ci/results/run-1/`](../spike/ci/results/run-1/), with the diag
 - On 24.04, P7a and P8d "passed" even though no sandbox ever started, and some INFO probes drew conclusions from runs that never started.
 - A new **P0 preflight** now stops with one clear failure when the outer sandbox can't start at all.
 
-### Run 2
+### Run 2 (2026-12-07, run 47841211679, commit 5c2644a)
 
-_Pending: you push, then I read the results._
+Evidence: [`spike/ci/results/run-2/`](../spike/ci/results/run-2/), one folder per variant. This run used the fixed harness, with the P0 preflight and the corrected `diagnose.sh`.
+
+| Variant | Result |
+|---|---|
+| **ubuntu-24.04 + `guardpm-bwrap` AppArmor profile** | ✅ **All 28 probes pass.** One level, nesting, `--disable-userns`, Landlock ABI 8 exec and write rules, seccomp hardening with nesting, socket forwarding, host inotify, and teardown. Inside the nested sandbox the process reports the profile `guardpm-bwrap (unconfined)`, so the same profile covers the inner bwrap too. Per-script cost is p50 3.3 ms, p95 3.6 ms. The M1 npm probes match 22.04 exactly. |
+| ubuntu-24.04 as shipped | ❌ P0: `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`, the same as run 1. With the fixed script, every diagnostics step after `unshare -U` now correctly shows `FAILED`. |
+| ubuntu-22.04 | ✅ All pass except **P1c**: `bwrap: Unknown option --disable-userns` (bwrap 0.6.1). |
+
+**Additional confirmation of M1 F1 and S3:** on these 4-vCPU runners npm ran at most 3 scripts at once. When the optional dependency's script failed, `npm rebuild` aborted before `p-parent` and the nested `p-dup@2` ever ran. On WSL, with 10 at once, they had already started. Which scripts run before npm gives up therefore depends on the machine. That's why the shim must turn an optional dependency's failure into exit 0 (spec D17) rather than let npm abort.
+
+### Go/no-go: **GO for the nested design**
+
+- Nesting worked on **every** host where one level of bwrap worked.
+- The only failure, `ubuntu-24.04` as shipped, happens at the **first** level, so the broker fallback (D13) wouldn't fix it.
+- A small AppArmor profile does fix it (run 2).
+
+That leaves two conditions for the spec, which were decisions:
+
+### Decisions U1 and U2 (decided 2026-12-07: option A for both, now spec D18)
+
+**U1. How guardpm gets the AppArmor permission on Ubuntu 23.10+/24.04+**
+
+This applies to GitHub's `ubuntu-24.04` runner and to Ubuntu 24.04 desktops. It doesn't apply to WSL, Debian, Fedora or Ubuntu 22.04.
+
+| Option | How it works | Trade-off |
+|---|---|---|
+| **A. A one-time `sudo guardpm setup` ✅ chosen** | `doctor` detects the restriction and prints the exact fix. `guardpm setup`, run once with sudo, installs and loads the tested profile, which grants only the `userns` permission and only to `/usr/bin/bwrap`. On CI that's one extra workflow step next to installing bubblewrap. guardpm never escalates privileges by itself and never falls back to running unsandboxed. | One privileged step per machine, the same kind as `apt install bubblewrap`. It lets **any** local program use bwrap to get capable user namespaces, which is the default situation on Debian, Fedora, older Ubuntu and WSL. Spec user story 32 changes from "without sudo" to "with one documented setup step". |
+| B. Documentation only | No `setup` command. The README and `doctor` show the profile and the two commands to install it by hand. | Less code, but more friction and more chance of mistakes when copying by hand |
+| C. Turn the restriction off with `sysctl` | `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0` | **Not recommended:** it weakens the whole machine, not just bwrap, and goes against the spike's own rules. |
+
+**U2. bubblewrap older than 0.8.0** (e.g. 0.6.1 on Ubuntu 22.04), which lacks `--disable-userns`
+
+| Option | How it works | Trade-off |
+|---|---|---|
+| **A. Degrade with a warning ✅ chosen** | The inner sandbox runs without `--disable-userns`, and both `doctor` and the report say the hardening is unavailable. Run 2 showed everything else works on 0.6.1. | Containment is unchanged: `--disable-userns` is extra hardening (spec D7, M2 T3), not part of what keeps scripts away from secrets. |
+| B. Require 0.8.0 or newer | `doctor` fails, and guardpm refuses to run | Ubuntu 22.04's packaged bwrap becomes unsupported, so those users must install a newer bwrap from elsewhere |
