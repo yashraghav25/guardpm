@@ -46,13 +46,25 @@ func newHarness(work, results string) (*harness, error) {
 	return h, os.MkdirAll(h.runDir, 0o755)
 }
 
+// sandboxPATH puts the directory of the node under test first, so `node`
+// inside the sandboxes is the same binary the Landlock rules allow. On
+// GitHub runners setup-node installs it under /opt/hostedtoolcache, while
+// the image also has an unrelated node in /usr/local/bin.
+func (h *harness) sandboxPATH() string {
+	p := "/usr/local/bin:/usr/bin:/bin"
+	if h.nodeReal != "" {
+		p = filepath.Dir(h.nodeReal) + ":" + p
+	}
+	return p
+}
+
 // base returns the flags spec D6/D7 plan for BOTH sandbox layers: every
 // namespace unshared, killed with the parent, own session (no TIOCSTI),
 // empty environment, read-only /usr, fresh /proc, /dev and /tmp.
-func base() []string {
+func (h *harness) base() []string {
 	return []string{
 		"--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
-		"--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin",
+		"--setenv", "PATH", h.sandboxPATH(),
 		"--setenv", "HOME", inHome,
 		"--ro-bind", "/usr", "/usr",
 		"--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
@@ -74,7 +86,7 @@ func (h *harness) nodeMounts() []string {
 // innerArgv is the full argv (starting with "bwrap") for an inner sandbox,
 // meant to be run from inside the outer one.
 func (h *harness) innerArgv(extra []string, cmd ...string) []string {
-	a := append([]string{"bwrap"}, base()...)
+	a := append([]string{"bwrap"}, h.base()...)
 	a = append(a, "--ro-bind", inBin, inBin)
 	a = append(a, h.nodeMounts()...)
 	a = append(a, extra...)
@@ -96,7 +108,7 @@ type opts struct {
 
 // outerArgs are the bwrap arguments (without "bwrap") for the outer sandbox.
 func (h *harness) outerArgs(o opts) []string {
-	a := base()
+	a := h.base()
 	a = append(a, "--bind", h.runDir, inRun, "--ro-bind", h.self, inBin, "--dir", inHome)
 	a = append(a, h.nodeMounts()...)
 	a = append(a, o.outerExtra...)

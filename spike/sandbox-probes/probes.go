@@ -460,7 +460,7 @@ func (h *harness) probeTeardown() []Result {
 
 func (h *harness) probeTiming() []Result {
 	const n = 100
-	single := append(append([]string{"bwrap"}, base()...), "--dir", inHome, "--", "/usr/bin/true")
+	single := append(append([]string{"bwrap"}, h.base()...), "--dir", inHome, "--", "/usr/bin/true")
 	full := append([]string{"bwrap"}, h.outerArgs(opts{cmd: []string{"/usr/bin/true"}})...)
 
 	inLoop := func(argv []string) timing {
