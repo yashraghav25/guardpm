@@ -219,6 +219,10 @@ func contains(list []string, s string) bool {
 	return false
 }
 
+// Closest suggests one of known for a mistyped s (a field, a package name):
+// the same letters ignoring case, or at most two edits away. "" if none.
+func Closest(s string, known []string) string { return closest(s, known) }
+
 // closest suggests a known field for a mistyped key: same letters ignoring
 // case, or at most two edits away.
 func closest(key string, known []string) string {

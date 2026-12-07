@@ -258,7 +258,7 @@ func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *polic
 		fmt.Fprintf(stdout, "\nResults:\n  %s\n", strings.Join(lines, "\n  "))
 	}
 	if needsAttention {
-		fmt.Fprintln(stdout, "\nReview what those packages do before allowing more: `guardpm approve <name>` grants permissions (milestone M16).")
+		fmt.Fprintln(stdout, "\nReview what those packages do before allowing more: `guardpm approve <name>` grants permissions; the next `guardpm ci` checks them.")
 	}
 
 	if applied.Changed() {

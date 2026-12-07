@@ -239,6 +239,12 @@ Permissions belong to the **package name**, not to a specific version. That's wh
 - Adds the given grants to `<name>` and pins every currently installed `{version, integrity}` of that name.
 - It doesn't run anything. The next `guardpm ci` checks whether the grant is enough.
 - Running it again adds to the existing grants. Removing grants is done by editing the file by hand, which shows up as a reviewable diff.
+- **As built in M16:**
+  - **Refusals.** It refuses a name that isn't in the lockfile (with "did you mean"), one without install scripts, and one with no lockfile integrity to pin.
+  - **Validation.** Every host and variable name is checked as in D8/D9, and all problems are reported at once. A refusal leaves the policy byte-for-byte unchanged.
+  - **Notes.** A `--note` may contain tabs and newlines but no other control characters (no terminal escapes in what reviewers read).
+  - **Warnings.** It warns when the package ends up with both `execOwnFiles` and network access, when `allowScripts` denies the package anyway, and when an installed copy can't be pinned.
+  - **Idempotent.** Approving the same thing twice doesn't rewrite the file.
 
 ### D6. Outer sandbox
 

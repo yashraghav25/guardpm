@@ -350,17 +350,26 @@ The shim's skips and deferrals now show in the output. End to end, a lockfile ed
 
 ## Policy outcomes and approvals (M15–M16)
 
-### M15 — Outcomes, auto-pin and `--frozen-policy`
+### M15 — Outcomes, auto-pin and `--frozen-policy` ✅
+
+**Status:** done 2026-12-08 (commit 7c7db97). CI run 47919951987 is green on both runners.
+- **Upgrade pair:** `upgrade-target@1.0.0` is auto-pinned with no permissions. 1.0.1 now does a strict download, so it fails as "needs new permissions", and the committed policy stays byte-for-byte the same. The quiet, non-strict version of that attack moved to M19.
+- **Optional failures:** a failed optional dependency is removed with its bin links, the install still exits 0, and the package is never pinned. A timeout is never softened.
+- **Platform-specific packages:** an optional package that isn't installed on this OS keeps its pins (spec D17).
+- **`--frozen-policy`:** fails on any change and creates or touches nothing.
+- **Review focus:** `policy.Widens` checks every policy guardpm writes on its own.
+
+Mutation-checked: 16 mutations, each caught by its test.
 
 **Blocked by:** M14.
 **Delivers:** the full status lifecycle from D5 is wired up.
 
-- [ ] A new package that passes under deny-all is auto-pinned. One that fails gives "needs approval" and exit code 1.
-- [ ] A changed package runs under its previous permissions and is re-pinned if it passes. If it fails: "needs new permissions" and exit code 1.
-- [ ] Prune pins for packages that are no longer installed
-- [ ] **Optional dependencies match `npm ci`** (spec D17): an optional package whose script exits non-zero on its own is recorded as `optional-failed`, the shim exits 0, and its folder is removed after phase 3. A guardpm-initiated stop (hard block, timeout, refused identity) still fails the install. End-to-end test with the `optional-fails` fixture.
-- [ ] `--frozen-policy`: any change means exit code 1 and the file is left untouched
-- [ ] End-to-end tests with the upgrade fixture pair (`pkg@1.0.0` benign → `pkg@1.0.1` wants more)
+- [x] A new package that passes under deny-all is auto-pinned. One that fails gives "needs approval" and exit code 1.
+- [x] A changed package runs under its previous permissions and is re-pinned if it passes. If it fails: "needs new permissions" and exit code 1.
+- [x] Prune pins for packages that are no longer installed
+- [x] **Optional dependencies match `npm ci`** (spec D17): an optional package whose script exits non-zero on its own is recorded as `optional-failed`, the shim exits 0, and its folder is removed after phase 3. A guardpm-initiated stop (hard block, timeout, refused identity) still fails the install. End-to-end test with the `optional-fails` fixture.
+- [x] `--frozen-policy`: any change means exit code 1 and the file is left untouched
+- [x] End-to-end tests with the upgrade fixture pair (`pkg@1.0.0` benign → `pkg@1.0.1` wants more)
 
 **Review focus:** that nothing in this code path can add a permission.
 **Provisional commit:** `feat(policy): auto-pin, re-pin and frozen-policy enforcement`

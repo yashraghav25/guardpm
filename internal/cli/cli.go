@@ -26,9 +26,10 @@ type command struct {
 }
 
 // commands lists the implemented subcommands in the order help shows them.
-// Later milestones add install and approve here.
+// A later milestone adds install here.
 var commands = []command{
-	{name: "ci", summary: "Install from the lockfile with no package code running (sandboxed scripts: coming)", run: runCI},
+	{name: "ci", summary: "Install from the lockfile, each install script in its own sandbox", run: runCI},
+	{name: "approve", summary: "Grant a package permissions and pin its installed versions", run: runApprove},
 	{name: "doctor", summary: "Check whether this machine can run guardpm's sandboxes", run: runDoctor},
 	{name: "setup", summary: "Once, with sudo: let bubblewrap create user namespaces where Ubuntu 23.10+ restricts them", run: runSetup},
 	{name: "version", summary: "Print the version", run: runVersion},
