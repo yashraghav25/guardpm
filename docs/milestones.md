@@ -326,14 +326,22 @@ Mutation-checked: removing the name, version or integrity check, looking package
 **Review focus:** package identification. Getting the wrong identity means getting the wrong permissions.
 **Provisional commit:** `feat(shim): launch a per-package inner sandbox for each script`
 
-### M14 — Run log and completeness check
+### M14 — Run log and completeness check ✅
+
+**Status:** done 2026-12-08 (commit 7433e08). CI run 47909705026 is green on both runners: 18 install scripts of 17 packages checked against the run log in the main end-to-end run. The rules are recorded in spec D11:
+- per-event matching
+- packages the lockfile flags as scripted but whose `package.json` lists no events still need an entry
+- optional packages npm didn't install aren't expected
+- an empty expectation or an unreadable log never passes
+
+The shim's skips and deferrals now show in the output. End to end, a lockfile edited so `no-script` claims install scripts fails with "script routing mismatch". Mutation-checked: 12 mutations, each caught by its test.
 
 **Blocked by:** M13.
 **Delivers:** routing failures can no longer pass silently.
 
-- [ ] The shim appends one line per invocation to the run log with atomic writes
-- [ ] After the outer sandbox is torn down: inventory versus log, excluding `deferred-root` entries and npm-denied packages (spec D11). Any mismatch → "script routing mismatch", exit code 1.
-- [ ] Tests: a fixture that npm marks as scripted but the shim never sees (simulated by editing the log or the inventory in the test) fails
+- [x] The shim appends one line per invocation to the run log with atomic writes
+- [x] After the outer sandbox is torn down: inventory versus log, excluding `deferred-root` entries and npm-denied packages (spec D11). Any mismatch → "script routing mismatch", exit code 1.
+- [x] Tests: a fixture that npm marks as scripted but the shim never sees (simulated by editing the log or the inventory in the test) fails
 
 **Review focus:** whether the check could pass by accident (for example an empty inventory with an empty log).
 **Provisional commit:** `feat(ci): verify every install script was routed through the shim`
@@ -411,6 +419,7 @@ Mutation-checked: removing the name, version or integrity check, looking package
 - [ ] `__forward` loopback forwarder inside each sandbox, and the proxy environment variables (D8)
 - [ ] Denied hosts collected per package for the report
 - [ ] End-to-end tests: `downloads-binary` fails, the report shows the host it tried, then it passes after `approve --net`; `contacts-unlisted-host` stays blocked
+- [ ] A **denied connection trips a rule** (spec D5) even when the script ignores the error and exits 0: a `changed` package that quietly tries a new host is "needs new permissions", not re-pinned. End-to-end test with a non-strict variant of the upgrade pair (benchmark A9). *Added in M15: until the proxy exists, such an attempt is invisible, so M15's upgrade fixture fails loudly instead.*
 
 **Review focus:** that no sandbox ever gets a socket other than its own.
 **Provisional commit:** `feat(net): route sandbox traffic through the filtering proxy`

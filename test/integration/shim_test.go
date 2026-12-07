@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yashraghav25/guardpm/internal/runlog"
 	"github.com/yashraghav25/guardpm/internal/runplan"
@@ -165,5 +166,53 @@ func TestShimKeepsNestedPackagesReadOnly(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(nested, "pwned.txt")); !os.IsNotExist(err) {
 		t.Error("the script wrote into a nested package on the host")
+	}
+}
+
+// Spec D17, M15: an optional package's own failure is softened (removed
+// later, the install goes on); a stop by guardpm itself never is.
+func TestShimOptionalFailures(t *testing.T) {
+	e := newShimEnv(t)
+	p, err := runplan.Read(e.plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Packages[0].Optional, p.ScriptTimeoutSeconds = true, 1
+	if _, err := runplan.Write(filepath.Dir(e.plan), p); err != nil {
+		t.Fatal(err)
+	}
+
+	// Its time limit: the install fails, as for any package.
+	start := time.Now()
+	r := e.call(outsider, "1.0.0", e.pkg.Integrity, "sleep 30")
+	if r.Code != 124 || time.Since(start) > 15*time.Second {
+		t.Errorf("timed out: exit %d after %s, want 124 at the limit\nstderr: %s", r.Code, time.Since(start), r.Stderr)
+	}
+	// A failure of its own: the shim tells npm it's fine and records it.
+	r = e.call(outsider, "1.0.0", e.pkg.Integrity, "exit 3")
+	if r.Code != 0 || !strings.Contains(r.Stderr, "failed with exit code 3; it's an optional dependency") {
+		t.Errorf("own failure: exit %d, stderr %q", r.Code, r.Stderr)
+	}
+	// Its next script doesn't run.
+	r = e.call(outsider, "1.0.0", e.pkg.Integrity, "touch ran-anyway")
+	if r.Code != 0 {
+		t.Errorf("after the failure: exit %d, stderr %q", r.Code, r.Stderr)
+	}
+	if _, err := os.Stat(filepath.Join(e.proj, e.pkg.Path, "ran-anyway")); !os.IsNotExist(err) {
+		t.Error("a script ran after the optional package had failed")
+	}
+
+	log := e.log()
+	if len(log) != 3 {
+		t.Fatalf("run log = %+v", log)
+	}
+	if log[0].Action != runlog.Ran || !log[0].TimedOut || log[0].ExitCode != 124 {
+		t.Errorf("the timeout was recorded as %+v", log[0])
+	}
+	if log[1].Action != runlog.OptionalFailed || log[1].ExitCode != 3 {
+		t.Errorf("the failure was recorded as %+v", log[1])
+	}
+	if log[2].Action != runlog.OptionalFailed || log[2].Reason == "" {
+		t.Errorf("the skipped script was recorded as %+v", log[2])
 	}
 }

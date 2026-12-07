@@ -2,14 +2,18 @@ package run
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/yashraghav25/guardpm/internal/doctor"
+	"github.com/yashraghav25/guardpm/internal/policy"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
 
@@ -27,6 +31,10 @@ func System(dir string) Env {
 		Environ:    os.Environ(),
 		ProjectDir: dir,
 		Outer:      runOuter,
+		WritePolicy: func(p *policy.Policy) error {
+			return policy.WriteFile(dir, p)
+		},
+		RemovePackage: func(installPath string) error { return removePackage(dir, installPath) },
 	}
 	// doctor has already checked bwrap; with an old one the inner sandboxes
 	// run without --disable-userns and doctor says so (spec D18, U2).
@@ -50,6 +58,42 @@ func System(dir string) Env {
 		}
 	}
 	return e
+}
+
+// removePackage deletes the package installed at installPath (relative to
+// the project, from the lockfile) and the links in the node_modules/.bin
+// folder beside it that point into it, as npm ci does when an optional
+// package's script fails (spec D17).
+func removePackage(project, installPath string) error {
+	if !strings.HasPrefix(installPath, "node_modules/") || path.Clean(installPath) != installPath ||
+		strings.Contains("/"+installPath+"/", "/../") || strings.HasSuffix(installPath, "/node_modules") {
+		return fmt.Errorf("refusing to remove %q: not a package's install path", installPath)
+	}
+	pkgDir := filepath.Join(project, filepath.FromSlash(installPath))
+	// The node_modules folder holding it: node_modules/x, or
+	// node_modules/@scope/x.
+	nm := filepath.Dir(pkgDir)
+	if strings.HasPrefix(filepath.Base(nm), "@") {
+		nm = filepath.Dir(nm)
+	}
+	bin := filepath.Join(nm, ".bin")
+	links, _ := os.ReadDir(bin)
+	for _, l := range links {
+		link := filepath.Join(bin, l.Name())
+		target, err := os.Readlink(link)
+		if err != nil {
+			continue
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(bin, target)
+		}
+		if target == pkgDir || strings.HasPrefix(target, pkgDir+string(filepath.Separator)) {
+			if err := os.Remove(link); err != nil {
+				return err
+			}
+		}
+	}
+	return os.RemoveAll(pkgDir)
 }
 
 func runOuter(o sandbox.Outer, stdout, stderr io.Writer) (sandbox.Result, error) {

@@ -4,17 +4,19 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/yashraghav25/guardpm/internal/decide"
 	"github.com/yashraghav25/guardpm/internal/lockfile"
 	"github.com/yashraghav25/guardpm/internal/runlog"
 )
 
 // routing is the result of the completeness check (spec D11, M14).
 type routing struct {
-	Packages int // packages expected to run
-	Ran      int // scripts that ran through the shim
-	Denied   int // calls skipped because allowScripts denies them
-	Deferred int // the project's own scripts, left for later
-	Problems []string
+	Packages       int // packages expected to run
+	Ran            int // scripts that ran through the shim
+	Denied         int // calls skipped because allowScripts denies them
+	Deferred       int // the project's own scripts, left for later
+	OptionalFailed int // optional packages' scripts that failed (D17)
+	Problems       []string
 }
 
 // runs reports whether guardpm expects npm to run p's install scripts:
@@ -67,18 +69,26 @@ func checkRouting(inv lockfile.Inventory, entries []runlog.Entry) routing {
 				problem("%s: the shim skipped its %s script as denied by allowScripts, but it isn't", label(p), e.Event)
 			}
 			r.Denied++
+			continue
 		case runlog.Ran:
-			if p.DeniedByNPM {
-				problem("%s: its %s script ran, but allowScripts denies it", label(p), e.Event)
-			}
-			if ran[e.Path] == nil {
-				ran[e.Path] = map[string]bool{}
-			}
-			ran[e.Path][e.Event] = true
 			r.Ran++
+		case runlog.OptionalFailed:
+			if !p.Optional {
+				problem("%s: the shim recorded its %s script as an optional failure, but it isn't optional", label(p), e.Event)
+			}
+			r.OptionalFailed++
 		default:
 			problem("%s: the shim recorded %q for its %s script", label(p), e.Action, e.Event)
+			continue
 		}
+		// Ran or OptionalFailed: the script went through the shim.
+		if p.DeniedByNPM {
+			problem("%s: its %s script ran, but allowScripts denies it", label(p), e.Event)
+		}
+		if ran[e.Path] == nil {
+			ran[e.Path] = map[string]bool{}
+		}
+		ran[e.Path][e.Event] = true
 	}
 
 	for _, p := range inv.Scripted() {
@@ -86,14 +96,14 @@ func checkRouting(inv lockfile.Inventory, entries []runlog.Entry) routing {
 			continue
 		}
 		r.Packages++
-		if len(p.Events) == 0 {
+		events := expectedEvents(p)
+		if len(events) == 0 {
 			if len(ran[p.Path]) == 0 {
 				problem("%s: the lockfile says it has install scripts, but none reached guardpm's shim", label(p))
 			}
 			continue
 		}
-		for _, ev := range p.Events {
-			ev, _, _ = strings.Cut(ev, " ") // "install (node-gyp rebuild)" is npm's install event
+		for _, ev := range events {
 			if !ran[p.Path][ev] {
 				problem("%s: its %s script never reached guardpm's shim", label(p), ev)
 			}
@@ -103,6 +113,90 @@ func checkRouting(inv lockfile.Inventory, entries []runlog.Entry) routing {
 		problem("no package was expected to run, so the run log can't vouch for anything")
 	}
 	return r
+}
+
+// expectedEvents are the npm lifecycle events p's scripts run under, as the
+// shim sees them: npm's implicit "install (node-gyp rebuild)" is "install".
+// Empty when the inventory knows of none (see checkRouting).
+func expectedEvents(p lockfile.Package) []string {
+	var out []string
+	for _, ev := range p.Events {
+		ev, _, _ = strings.Cut(ev, " ")
+		out = append(out, ev)
+	}
+	return out
+}
+
+// outcomes turns the run log into each package's result for decide.Apply
+// (spec D5), keyed by install path:
+//   - Failed if any of its scripts failed or was stopped, including an
+//     optional package's failure (D17: it's removed, and still reported as
+//     needing approval or new permissions);
+//   - Succeeded only if every expected script ran and exited 0;
+//   - NotRun otherwise (npm stopped first, or it was never expected to run).
+//
+// It also returns the optional packages to remove, as npm ci would.
+func outcomes(inv lockfile.Inventory, entries []runlog.Entry) (map[string]decide.Outcome, []lockfile.Package) {
+	type seen struct {
+		ok             map[string]bool // events that ran and exited 0
+		failed, optOut bool
+	}
+	byPath := map[string]*seen{}
+	for _, e := range entries {
+		s := byPath[e.Path]
+		if s == nil {
+			s = &seen{ok: map[string]bool{}}
+			byPath[e.Path] = s
+		}
+		switch e.Action {
+		case runlog.Ran:
+			if e.ExitCode == 0 && !e.TimedOut {
+				s.ok[e.Event] = true
+			} else {
+				s.failed = true
+			}
+		case runlog.OptionalFailed:
+			s.failed, s.optOut = true, true
+		case runlog.Refused:
+			s.failed = true
+		}
+	}
+
+	out := map[string]decide.Outcome{}
+	var remove []lockfile.Package
+	for _, p := range inv.Scripted() {
+		if !runs(p) {
+			continue // NotRun (the zero value)
+		}
+		s := byPath[p.Path]
+		switch {
+		case s == nil:
+			out[p.Path] = decide.NotRun
+		case s.failed:
+			out[p.Path] = decide.Failed
+			if s.optOut && p.Optional {
+				remove = append(remove, p)
+			}
+		case allRan(expectedEvents(p), s.ok):
+			out[p.Path] = decide.Succeeded
+		default:
+			out[p.Path] = decide.NotRun
+		}
+	}
+	return out, remove
+}
+
+// allRan: every expected event ran (at least one, if none are known).
+func allRan(expected []string, ok map[string]bool) bool {
+	if len(expected) == 0 {
+		return len(ok) > 0
+	}
+	for _, ev := range expected {
+		if !ok[ev] {
+			return false
+		}
+	}
+	return true
 }
 
 func label(p lockfile.Package) string { return fmt.Sprintf("%s@%s (%s)", p.Name, p.Version, p.Path) }

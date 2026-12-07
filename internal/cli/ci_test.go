@@ -74,6 +74,60 @@ func TestCIPlanExitCodes(t *testing.T) {
 	})
 }
 
+// --frozen-policy reaches the run: a pin for a package that's no longer
+// installed is pruned normally, but under --frozen-policy the install fails
+// and the file stays byte for byte as it was (spec D5).
+func TestCIFrozenPolicy(t *testing.T) {
+	pol := policy.New()
+	pol.AddPin("gone", policy.Pin{Version: "1.0.0", Integrity: "sha512-" + strings.Repeat("A", 86) + "=="})
+	data, err := policy.Marshal(pol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		args       []string
+		wantCode   int
+		wantPruned bool
+	}{
+		{[]string{"ci", "--frozen-policy"}, ExitBlocked, false},
+		{[]string{"ci"}, ExitOK, true},
+	} {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			inProject(t, map[string]string{
+				"package.json":      `{"name":"app","version":"1.0.0"}`,
+				"package-lock.json": `{"lockfileVersion":3,"packages":{"":{}}}`,
+				policy.FileName:     string(data),
+			})
+			dir, _ := getwd()
+			saved := newRunEnv
+			t.Cleanup(func() { newRunEnv = saved })
+			newRunEnv = func(dir string) pipeline.Env {
+				e := pipeline.System(dir)
+				e.Doctor = func() doctor.Report { return doctor.Report{} }
+				e.Npm = func(_, _ []string, _, _ io.Writer) (int, error) { return 0, nil }
+				return e
+			}
+			code, stdout, stderr := run(tt.args...)
+			if code != tt.wantCode {
+				t.Fatalf("exit %d, want %d\nstdout: %s\nstderr: %s", code, tt.wantCode, stdout, stderr)
+			}
+			after, err := os.ReadFile(filepath.Join(dir, policy.FileName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pruned := !strings.Contains(string(after), `"gone"`); pruned != tt.wantPruned {
+				t.Errorf("pruned = %v, want %v; policy now:\n%s", pruned, tt.wantPruned, after)
+			}
+			if !tt.wantPruned && string(after) != string(data) {
+				t.Error("--frozen-policy changed the file")
+			}
+			if !tt.wantPruned && !strings.Contains(stderr, "--frozen-policy: guardpm.policy.json would change (removed pins no longer installed: gone@1.0.0)") {
+				t.Errorf("stderr: %s", stderr)
+			}
+		})
+	}
+}
+
 func planText(inv lockfile.Inventory, pol *policy.Policy, exists bool) string {
 	var b strings.Builder
 	writePlan(&b, inv, decide.Decide(inv, pol), exists, len(pol.Packages))

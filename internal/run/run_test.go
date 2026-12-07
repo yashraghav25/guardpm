@@ -49,6 +49,10 @@ type fakeEnv struct {
 	// default records every script the inventory expects, as a working
 	// shim would (M14).
 	shimLog func([]runlog.Entry) []runlog.Entry
+
+	frozen  bool             // --frozen-policy
+	written []*policy.Policy // policies saved
+	removed []string         // packages removed (D17)
 }
 
 // perfectShim is the run log of a run where npm handed every install script
@@ -141,13 +145,22 @@ func (f *fakeEnv) env() Env {
 			}
 			return f.npmExit, f.npmErr
 		},
-		Environ:     f.environ,
-		ProjectDir:  "/home/dev/app",
-		Self:        "/usr/local/bin/guardpm",
-		NodeDir:     "/usr/local/bin",
-		NodeHeaders: true,
-		Hardening:   true,
-		TempDir:     f.tempDir,
+		Environ:      f.environ,
+		ProjectDir:   "/home/dev/app",
+		Self:         "/usr/local/bin/guardpm",
+		NodeDir:      "/usr/local/bin",
+		NodeHeaders:  true,
+		Hardening:    true,
+		TempDir:      f.tempDir,
+		FrozenPolicy: f.frozen,
+		WritePolicy: func(p *policy.Policy) error {
+			f.written = append(f.written, p.Clone())
+			return nil
+		},
+		RemovePackage: func(installPath string) error {
+			f.removed = append(f.removed, installPath)
+			return nil
+		},
 		Outer: func(o sandbox.Outer, stdout, stderr io.Writer) (sandbox.Result, error) {
 			f.outers = append(f.outers, o)
 			f.runDirSeen = map[string][]byte{}
@@ -197,7 +210,84 @@ func (f *fakeEnv) run(t *testing.T) (Outcome, string, string) {
 	for _, c := range f.calls {
 		assertNoScripts(t, c)
 	}
+	// The M15 review focus: no policy guardpm writes on its own grants
+	// anything the committed one didn't.
+	if before, err := readPolicy(f.before); err == nil {
+		for _, w := range f.written {
+			if names := policy.Widens(before, w); len(names) > 0 {
+				t.Errorf("the run widened the permissions of %v", names)
+			}
+		}
+	}
+	if f.frozen && len(f.written) > 0 {
+		t.Error("--frozen-policy, but the policy was written")
+	}
 	return o, out.String(), errb.String()
+}
+
+// sri is a well-formed integrity for s (the policy accepts nothing else).
+func sri(s string) string {
+	sum := sha512.Sum512([]byte(s))
+	return "sha512-" + base64.StdEncoding.EncodeToString(sum[:])
+}
+
+// pkgSpec is one scripted package in a scenario project.
+type pkgSpec struct {
+	name, version string
+	optional      bool
+	notInstalled  bool // in the lockfile, but npm ci didn't install it (another OS)
+}
+
+// project sets up a project whose packages each have one postinstall
+// script, and the committed policy pol (nil: no policy file).
+func (f *fakeEnv) project(pol *policy.Policy, pkgs ...pkgSpec) {
+	lock := map[string]map[string]any{}
+	installed := map[string]map[string]any{}
+	for _, p := range pkgs {
+		path := "node_modules/" + p.name
+		lock[path] = map[string]any{"version": p.version, "integrity": sri(p.name + "@" + p.version), "hasInstallScript": true, "optional": p.optional}
+		if !p.notInstalled {
+			installed[path] = map[string]any{"name": p.name, "version": p.version, "scripts": map[string]string{"postinstall": "node install.js"}}
+		}
+	}
+	f.lock(map[string]any{"name": "app"}, lock, installed)
+	if pol != nil {
+		data, err := policy.Marshal(pol)
+		if err != nil {
+			panic(err)
+		}
+		f.before[policy.FileName] = &fstest.MapFile{Data: data}
+		f.after[policy.FileName] = &fstest.MapFile{Data: data}
+	}
+}
+
+// approved is a policy approving name@version with perms.
+func approved(name, version string, perms policy.Permissions) *policy.Policy {
+	p := policy.New()
+	p.AddPin(name, policy.Pin{Version: version, Integrity: sri(name + "@" + version)})
+	p.Grant(name, perms)
+	return p
+}
+
+// failing makes the simulated shim record these packages' scripts as failed
+// (exit 1), or as optional failures, and drops the entries of packages npm
+// never got to.
+func failing(failed, optionalFailed, notReached []string) func([]runlog.Entry) []runlog.Entry {
+	return func(es []runlog.Entry) []runlog.Entry {
+		var out []runlog.Entry
+		for _, e := range es {
+			switch {
+			case slices.Contains(notReached, e.Name):
+				continue
+			case slices.Contains(failed, e.Name):
+				e.ExitCode = 1
+			case slices.Contains(optionalFailed, e.Name):
+				e.Action, e.ExitCode = runlog.OptionalFailed, 1
+			}
+			out = append(out, e)
+		}
+		return out
+	}
 }
 
 func assertNoScripts(t *testing.T, c npmCall) {

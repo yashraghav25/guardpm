@@ -37,6 +37,10 @@ const (
 	DeferredRoot Action = "deferred-root"        // the project's own script, left for later (M24)
 	DeniedByNPM  Action = "denied-by-npm-policy" // the project's allowScripts denies it (D16)
 	Refused      Action = "refused"              // couldn't identify the package, or npm's view disagreed
+	// OptionalFailed: an optional package's script exited non-zero on its
+	// own, or an earlier one of its scripts did. npm ci would remove the
+	// package and carry on, and so does guardpm (spec D17).
+	OptionalFailed Action = "optional-failed"
 )
 
 // Entry is one call from npm.
@@ -132,9 +136,27 @@ func Read(path string) ([]Entry, error) {
 	return out, nil
 }
 
+// HasOptionalFailure reports whether the log already records an optional
+// failure for the package at pkgPath. The shim asks while other shims may be
+// appending, so lines that don't parse are skipped rather than fatal: this
+// lookup can only make the shim skip a script, never run one.
+func HasOptionalFailure(path, pkgPath string) (bool, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, fmt.Errorf("reading the run log: %w", err)
+	}
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		var e Entry
+		if json.Unmarshal(line, &e) == nil && e.Path == pkgPath && e.Action == OptionalFailed {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (a Action) valid() bool {
 	switch a {
-	case Ran, DeferredRoot, DeniedByNPM, Refused:
+	case Ran, DeferredRoot, DeniedByNPM, Refused, OptionalFailed:
 		return true
 	}
 	return false

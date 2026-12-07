@@ -87,6 +87,19 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 	case runplan.SkipDenied:
 		return skip(runlog.DeniedByNPM, "guardpm: skipping %s@%s %s: your package.json allowScripts denies it (spec D16)\n", entry.Name, entry.Version, entry.Event)
 	}
+	optional := id.Package.Optional
+	if optional {
+		// npm ci stops an optional package's scripts at its first failure;
+		// npm rebuild, told that failure "succeeded", would go on (D17).
+		failed, err := runlog.HasOptionalFailure(plan.RunLog, entry.Path)
+		if err != nil {
+			return refuseAndRecord("%v", err)
+		}
+		if failed {
+			entry.Reason = "not run: an earlier script of this optional package failed, so it's being removed"
+			return skip(runlog.OptionalFailed, "guardpm: skipping %s@%s %s: an earlier script of this optional dependency failed\n", entry.Name, entry.Version, entry.Event)
+		}
+	}
 
 	// This binary, for the inner sandbox's __exec helper. Inside the outer
 	// sandbox that's sandbox.InsideSelf.
@@ -127,10 +140,22 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 		code = timeoutExit
 	}
 	entry.DurationMs, entry.ExitCode, entry.TimedOut = res.Duration.Milliseconds(), code, res.TimedOut
-	if err := record(runlog.Ran); err != nil {
+	action := runlog.Ran
+	// An optional package whose script fails on its own is removed and the
+	// install goes on, as with npm ci (spec D17). A stop by guardpm itself
+	// (the time limit; later, hard blocks) is never softened.
+	if optional && code != 0 && !res.TimedOut {
+		action = runlog.OptionalFailed
+	}
+	if err := record(action); err != nil {
 		// The script ran, but guardpm can't vouch for it: fail the install.
 		fmt.Fprintf(stderr, "guardpm shim: %s@%s %s ran, but %v\n", entry.Name, entry.Version, entry.Event, err)
 		return ExitEnvUsage
+	}
+	if action == runlog.OptionalFailed {
+		fmt.Fprintf(stderr, "guardpm: %s@%s %s failed with exit code %d; it's an optional dependency, so like npm ci, guardpm removes it and carries on (spec D17)\n",
+			entry.Name, entry.Version, entry.Event, code)
+		return ExitOK
 	}
 	return code
 }

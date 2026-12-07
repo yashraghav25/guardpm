@@ -452,6 +452,10 @@ guardpm keeps `npm ci`'s behaviour:
 - When the lockfile marks a package `optional` and its script **exits non-zero on its own**, the shim records `optional-failed` and exits 0 to npm. After phase 3, guardpm removes that package's install folder, and the report lists it.
 - When an optional package's script is stopped by guardpm (a hard block from a decoy or canary, a timeout, or a refused identity), it's treated exactly like a non-optional package: **the install fails**. Being optional never softens a security violation.
 - An optional package that fails under its current permissions is still reported as "needs approval" or "needs new permissions", so the user can tell "broken on this platform" apart from "wants more access".
+- **As built in M15:**
+  - **Exit code.** Like `npm ci`, the install still succeeds (exit 0) when only optional packages failed on their own. The failed package is never pinned.
+  - **Later scripts.** npm ci stops an optional package's scripts at its first failure. `npm rebuild`, told by the shim that the failure succeeded, would go on, so the shim skips that package's later scripts and records them as `optional-failed` too.
+  - **Platform-specific packages.** An optional package npm didn't install on this machine (built for another OS) isn't expected to run, and its pins are kept, because the policy is shared across platforms.
 
 ### D18. Hosts that restrict unprivileged user namespaces
 

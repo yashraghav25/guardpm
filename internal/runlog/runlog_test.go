@@ -144,3 +144,21 @@ func TestReadRejectsDamagedLogs(t *testing.T) {
 		t.Error("Read accepted a missing log")
 	}
 }
+
+func TestHasOptionalFailure(t *testing.T) {
+	path, _ := Create(t.TempDir())
+	Append(path, Entry{Path: "node_modules/a", Event: "install", Action: Ran})
+	Append(path, Entry{Path: "node_modules/b", Event: "install", Action: OptionalFailed, ExitCode: 1})
+	// Another shim may be half-way through a line: skipped, not fatal.
+	f, _ := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	f.WriteString(`{"path":"node_modules/c","event":"ins`)
+	f.Close()
+	for pkg, want := range map[string]bool{"node_modules/a": false, "node_modules/b": true, "node_modules/c": false, "node_modules/b/node_modules/x": false} {
+		if got, err := HasOptionalFailure(path, pkg); err != nil || got != want {
+			t.Errorf("%s: %v (%v), want %v", pkg, got, err, want)
+		}
+	}
+	if _, err := HasOptionalFailure(filepath.Join(t.TempDir(), "missing"), "node_modules/a"); err == nil {
+		t.Error("a missing log isn't an error")
+	}
+}

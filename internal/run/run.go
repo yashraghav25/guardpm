@@ -74,6 +74,15 @@ type Env struct {
 	// Outer runs the outer sandbox and waits for it. When its command (npm)
 	// exits, bwrap exits and every process inside dies with it (spec D6).
 	Outer func(o sandbox.Outer, stdout, stderr io.Writer) (sandbox.Result, error)
+
+	// FrozenPolicy: any change the run would make to guardpm.policy.json
+	// fails the install instead, and the file is left alone (spec D5).
+	FrozenPolicy bool
+	// WritePolicy saves the policy in the project (atomically).
+	WritePolicy func(*policy.Policy) error
+	// RemovePackage deletes an installed package, by install path, and the
+	// bin links into it: an optional package whose script failed (D17).
+	RemovePackage func(installPath string) error
 }
 
 // CI runs `guardpm ci`.
@@ -125,9 +134,11 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 		return fail("reading the project after fetching: %v", err)
 	}
 	say("fetched %s; no package code ran.", plural(len(inv.Packages), "package"))
+	decisions := decide.Decide(inv, pol)
 	toRun := running(inv)
 	if len(toRun) == 0 {
-		return finish(stdout, inv, "\nNo dependency install scripts need to run.")
+		// Nothing runs, but pins of packages no longer installed still go.
+		return e.settle(stdout, stderr, inv, pol, decisions, nil, false, "\nNo dependency install scripts need to run.")
 	}
 
 	// ---- phase 3: run install scripts with npm rebuild, inside the outer
@@ -142,7 +153,7 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	if err != nil {
 		return fail("creating the run log: %v", err)
 	}
-	planFile, err := runplan.Write(runDir, e.plan(inv, pol, logFile))
+	planFile, err := runplan.Write(runDir, e.plan(decisions, logFile))
 	if err != nil {
 		return fail("writing the run plan: %v", err)
 	}
@@ -162,33 +173,173 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	case err != nil:
 		return fail("couldn't start the outer sandbox: %v", err)
 	case res.TimedOut:
+		// Nothing about this run can be vouched for: no policy changes.
 		fmt.Fprintf(stderr, "guardpm ci: install scripts were stopped after %s; everything inside the sandbox was killed.\n", res.Duration.Round(time.Second))
 		return Incomplete
-	case res.ExitCode != 0:
+	}
+	npmFailed := res.ExitCode != 0
+	if npmFailed {
 		fmt.Fprintf(stderr, "guardpm ci: install scripts failed: `npm rebuild` exited with %d (see npm's output above). The sandbox and everything in it were stopped.\n", res.ExitCode)
-		return Incomplete
 	}
 
 	// ---- completeness check: the sandbox is gone, so nothing writes to the
 	// log any more. Every install script must have gone through the shim
-	// (spec D11). ----
+	// (spec D11). After a failed rebuild npm abandoned the rest, so only the
+	// log's own consistency can be checked; the rest is "not run". ----
 	entries, err := runlog.Read(logFile)
 	var r routing
 	if err != nil {
 		r.Problems = []string{fmt.Sprintf("the run log can't be read: %v", err)}
-	} else {
+	} else if !npmFailed {
 		r = checkRouting(inv, entries)
 	}
 	if len(r.Problems) > 0 {
+		// The log can't be trusted, so no outcome (and no pin) comes from it.
 		fmt.Fprintf(stderr, "guardpm ci: script routing mismatch: npm finished, but guardpm can't confirm that every install script ran in its sandbox (spec D11):\n  - %s\nThis is treated as a failed install.\n",
 			strings.Join(r.Problems, "\n  - "))
 		return Incomplete
 	}
-	say("completeness check passed: %s of %s went through guardpm's shim%s.",
-		plural(r.Ran, "install script"), plural(r.Packages, "package"), skipped(r))
-	return finish(stdout, inv, fmt.Sprintf(
-		"\nInstall scripts ran for %s, each in its own sandbox: only its own folder writable, no network,\nno secrets. Approved permissions take effect from milestone M17; until then every package runs with none.",
-		plural(len(toRun), "package")))
+	if !npmFailed {
+		say("completeness check passed: %s of %s went through guardpm's shim%s.",
+			plural(r.Ran+r.OptionalFailed, "install script"), plural(r.Packages, "package"), skipped(r))
+	}
+
+	// ---- outcomes: optional packages whose scripts failed are removed, as
+	// npm ci would (D17); then the policy follows the results (D5). ----
+	outs, remove := outcomes(inv, entries)
+	for _, p := range remove {
+		if err := e.RemovePackage(p.Path); err != nil {
+			return fail("removing the optional package %s: %v", label(p), err)
+		}
+		say("removed the optional dependency %s: its install script failed, and npm ci would remove it too (spec D17).", label(p))
+	}
+	summary := "\nInstall scripts were stopped part-way, so this install is incomplete."
+	if !npmFailed {
+		summary = fmt.Sprintf(
+			"\nInstall scripts ran for %s, each in its own sandbox: only its own folder writable, no network,\nno secrets. Approved permissions take effect from milestone M17; until then every package runs with none.",
+			plural(len(toRun), "package"))
+	}
+	return e.settle(stdout, stderr, inv, pol, decisions, outs, npmFailed, summary)
+}
+
+// settle applies a run's outcomes to the policy, reports them, and decides
+// the result (spec D5, D12). failed: the run already failed (npm stopped).
+//
+// Nothing here can add a permission: decide.Apply only pins and prunes, and
+// before writing, policy.Widens double-checks that no package's permissions
+// grew (M15 review focus).
+func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *policy.Policy,
+	plan decide.Plan, outs map[string]decide.Outcome, failed bool, summary string) Outcome {
+	applied := decide.Apply(plan, pol, outs)
+	blocked := failed
+	byPath := map[string]lockfile.Package{}
+	for _, p := range inv.Scripted() {
+		byPath[p.Path] = p
+	}
+	var lines []string
+	needsAttention := false
+	for _, res := range applied.Results {
+		p := byPath[res.Decision.Package.Path]
+		if !runs(p) {
+			continue // denied (listed by finish), or optional and not installed here
+		}
+		line, stops := describe(res, p, outs[p.Path])
+		if line != "" {
+			lines = append(lines, line)
+		}
+		if stops {
+			blocked = true
+		}
+		if res.Verdict == decide.VerdictNeedsApproval || res.Verdict == decide.VerdictNeedsNewPermissions || res.Verdict == decide.VerdictBlocked {
+			needsAttention = true
+		}
+	}
+	if len(lines) > 0 {
+		fmt.Fprintf(stdout, "\nResults:\n  %s\n", strings.Join(lines, "\n  "))
+	}
+	if needsAttention {
+		fmt.Fprintln(stdout, "\nReview what those packages do before allowing more: `guardpm approve <name>` grants permissions (milestone M16).")
+	}
+
+	if applied.Changed() {
+		if names := policy.Widens(pol, applied.Policy); len(names) > 0 {
+			// Unreachable by design; if it ever happens, write nothing.
+			fmt.Fprintf(stderr, "guardpm ci: internal error: the policy update would widen the permissions of %s; %s was left untouched.\n",
+				strings.Join(names, ", "), policy.FileName)
+			return EnvError
+		}
+		change := describeChange(applied)
+		switch {
+		case e.FrozenPolicy:
+			fmt.Fprintf(stderr, "guardpm ci: --frozen-policy: %s would change (%s), so it was left untouched and the install counts as failed. Run `guardpm ci` without --frozen-policy and commit the result.\n",
+				policy.FileName, change)
+			blocked = true
+		default:
+			if err := e.WritePolicy(applied.Policy); err != nil {
+				fmt.Fprintf(stderr, "guardpm ci: writing %s: %v\n", policy.FileName, err)
+				return EnvError
+			}
+			fmt.Fprintf(stdout, "\n%s updated: %s. Review and commit it.\n", policy.FileName, change)
+		}
+	}
+	return finish(stdout, inv, summary, blocked)
+}
+
+// describe is one package's line in the results, and whether its verdict
+// fails the install. A package that succeeded with nothing to change is
+// left out.
+func describe(res decide.Result, p lockfile.Package, o decide.Outcome) (string, bool) {
+	d := res.Decision
+	name := fmt.Sprintf("%-32s", d.Package.Name+"@"+d.Package.Version)
+	from := ""
+	if len(d.ApprovedPins) > 0 {
+		var vs []string
+		for _, pin := range d.ApprovedPins {
+			vs = append(vs, pin.Version)
+		}
+		from = " from " + strings.Join(vs, ", ")
+	}
+	removed := ""
+	if p.Optional && o == decide.Failed {
+		// D17: the install goes on without it, but the report still says
+		// whether it's "broken here" or "wants more access".
+		removed = "; it's optional, so it was removed and the install goes on"
+	}
+	stops := removed == ""
+	switch res.Verdict {
+	case decide.VerdictPinned:
+		return name + "new; passed with no permissions → pinned automatically", false
+	case decide.VerdictRepinned:
+		return name + "changed" + from + "; passed with " + d.Package.Name + "'s current permissions (" + decide.FormatPermissions(d.Permissions) + ") → re-pinned automatically", false
+	case decide.VerdictNeedsApproval:
+		return name + "new; its install scripts failed with no permissions → needs approval" + removed, stops
+	case decide.VerdictNeedsNewPermissions:
+		return name + "changed" + from + "; failed with " + d.Package.Name + "'s current permissions (" + decide.FormatPermissions(d.Permissions) + ") → needs new permissions" + removed, stops
+	case decide.VerdictBlocked:
+		return name + "approved; its install scripts failed → blocked" + removed, stops
+	case decide.VerdictNotRun:
+		return name + d.Describe() + "; its install scripts didn't run (npm stopped first)", true
+	}
+	return "", false
+}
+
+// describeChange summarises a policy update.
+func describeChange(a decide.Applied) string {
+	var parts []string
+	list := func(ins []policy.Installed) string {
+		var s []string
+		for _, in := range ins {
+			s = append(s, in.Name+"@"+in.Pin.Version)
+		}
+		return strings.Join(s, ", ")
+	}
+	if len(a.Pinned) > 0 {
+		parts = append(parts, "pinned "+list(a.Pinned))
+	}
+	if len(a.Pruned) > 0 {
+		parts = append(parts, "removed pins no longer installed: "+list(a.Pruned))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // readPolicy loads guardpm.policy.json from the project. A missing file is an
@@ -210,7 +361,7 @@ func readPolicy(fsys fs.FS) (*policy.Policy, error) {
 
 // plan is the run plan the shim works from: every scripted package with its
 // lockfile identity and decide's verdict (spec D7, milestone M13).
-func (e Env) plan(inv lockfile.Inventory, pol *policy.Policy, runLog string) *runplan.Plan {
+func (e Env) plan(decisions decide.Plan, runLog string) *runplan.Plan {
 	timeout := e.ScriptTimeout
 	if timeout <= 0 {
 		timeout = DefaultScriptTimeout
@@ -223,7 +374,7 @@ func (e Env) plan(inv lockfile.Inventory, pol *policy.Policy, runLog string) *ru
 		ScriptTimeoutSeconds: int(timeout / time.Second),
 		Packages:             []runplan.Package{},
 	}
-	for _, d := range decide.Decide(inv, pol).Decisions {
+	for _, d := range decisions.Decisions {
 		p.Packages = append(p.Packages, runplan.Package{
 			Path:        d.Package.Path,
 			Name:        d.Package.Name,
@@ -333,6 +484,9 @@ func skipped(r routing) string {
 	if r.Denied > 0 {
 		parts = append(parts, fmt.Sprintf("%d skipped because allowScripts denies them", r.Denied))
 	}
+	if r.OptionalFailed > 0 {
+		parts = append(parts, fmt.Sprintf("%d of optional dependencies failed (D17)", r.OptionalFailed))
+	}
 	if r.Deferred > 0 {
 		parts = append(parts, fmt.Sprintf("%d of your project's own deferred", r.Deferred))
 	}
@@ -342,9 +496,9 @@ func skipped(r routing) string {
 	return "; " + strings.Join(parts, ", ")
 }
 
-// finish reports the end of a run whose dependency scripts are done (or
-// weren't needed), and whether anything is still left to run.
-func finish(w io.Writer, inv lockfile.Inventory, summary string) Outcome {
+// finish reports the end of a run, and whether anything failed (blocked) or
+// is still left to run.
+func finish(w io.Writer, inv lockfile.Inventory, summary string, blocked bool) Outcome {
 	fmt.Fprintln(w, summary)
 	var denied []string
 	for _, p := range inv.Scripted() {
@@ -358,6 +512,10 @@ func finish(w io.Writer, inv lockfile.Inventory, summary string) Outcome {
 	if len(inv.RootScripts) > 0 {
 		fmt.Fprintf(w, "\nYour project's own scripts (%s) haven't run yet (milestone M24), so this install is incomplete.\n",
 			strings.Join(inv.RootScripts, ", "))
+		return Incomplete
+	}
+	if blocked {
+		fmt.Fprintln(w, "\nThis install is incomplete: see the results above.")
 		return Incomplete
 	}
 	fmt.Fprintln(w, "\nDone.")

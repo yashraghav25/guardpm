@@ -21,13 +21,15 @@ var (
 )
 
 func runCI(args []string, stdout, stderr io.Writer) int {
-	plan := false
+	plan, frozen := false, false
 	for _, a := range args {
 		switch a {
 		case "--plan":
 			plan = true
+		case "--frozen-policy":
+			frozen = true
 		default:
-			fmt.Fprintf(stderr, "guardpm ci: unknown argument %q (usage: guardpm ci [--plan])\n", a)
+			fmt.Fprintf(stderr, "guardpm ci: unknown argument %q (usage: guardpm ci [--frozen-policy] [--plan])\n", a)
 			return ExitEnvUsage
 		}
 	}
@@ -37,7 +39,9 @@ func runCI(args []string, stdout, stderr io.Writer) int {
 		return ExitEnvUsage
 	}
 	if !plan {
-		switch pipeline.CI(newRunEnv(wd), stdout, stderr) {
+		env := newRunEnv(wd)
+		env.FrozenPolicy = frozen
+		switch pipeline.CI(env, stdout, stderr) {
 		case pipeline.OK:
 			return ExitOK
 		case pipeline.Incomplete:

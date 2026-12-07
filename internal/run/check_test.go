@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yashraghav25/guardpm/internal/decide"
 	"github.com/yashraghav25/guardpm/internal/lockfile"
 	"github.com/yashraghav25/guardpm/internal/runlog"
 )
@@ -25,8 +26,8 @@ func ran(path, event string) runlog.Entry {
 	return runlog.Entry{Path: path, Event: event, Action: runlog.Ran}
 }
 
-// allRan is the log of a run where everything went through the shim.
-func allRan() []runlog.Entry {
+// perfectLog is the log of a run where everything went through the shim.
+func perfectLog() []runlog.Entry {
 	return []runlog.Entry{
 		ran("node_modules/esbuild", "preinstall"),
 		ran("node_modules/addon", "install"),
@@ -37,7 +38,7 @@ func allRan() []runlog.Entry {
 }
 
 func TestCheckRoutingPasses(t *testing.T) {
-	r := checkRouting(checkInventory(), allRan())
+	r := checkRouting(checkInventory(), perfectLog())
 	if len(r.Problems) != 0 {
 		t.Fatalf("problems: %v", r.Problems)
 	}
@@ -48,10 +49,10 @@ func TestCheckRoutingPasses(t *testing.T) {
 
 func TestCheckRoutingFindsMismatches(t *testing.T) {
 	without := func(drop int) []runlog.Entry {
-		e := allRan()
+		e := perfectLog()
 		return append(e[:drop], e[drop+1:]...)
 	}
-	with := func(extra ...runlog.Entry) []runlog.Entry { return append(allRan(), extra...) }
+	with := func(extra ...runlog.Entry) []runlog.Entry { return append(perfectLog(), extra...) }
 	tests := []struct {
 		name    string
 		inv     func(*lockfile.Inventory)
@@ -64,11 +65,11 @@ func TestCheckRoutingFindsMismatches(t *testing.T) {
 		{"a package the lockfile flags but whose package.json shows no scripts",
 			func(inv *lockfile.Inventory) {
 				inv.Packages = append(inv.Packages, lockfile.Package{Path: "node_modules/sneaky", Name: "sneaky", Version: "1.0.0", Scripted: true, Reason: "lockfile"})
-			}, allRan(), "sneaky@1.0.0 (node_modules/sneaky): the lockfile says it has install scripts, but none reached"},
+			}, perfectLog(), "sneaky@1.0.0 (node_modules/sneaky): the lockfile says it has install scripts, but none reached"},
 		{"a stale package that isn't optional is still expected",
 			func(inv *lockfile.Inventory) {
 				inv.Packages = append(inv.Packages, lockfile.Package{Path: "node_modules/gone", Name: "gone", Version: "1.0.0", Scripted: true, Stale: true})
-			}, allRan(), "gone@1.0.0 (node_modules/gone): the lockfile says it has install scripts, but none reached"},
+			}, perfectLog(), "gone@1.0.0 (node_modules/gone): the lockfile says it has install scripts, but none reached"},
 		{"nothing expected at all",
 			func(inv *lockfile.Inventory) { inv.Packages = inv.Packages[:1] }, nil, "no package was expected to run"},
 		{"nothing expected, only denied and deferred calls",
@@ -119,5 +120,93 @@ func TestCheckRoutingMatchesByPathAndEvent(t *testing.T) {
 	r := checkRouting(inv, []runlog.Entry{ran("node_modules/esbuild", "postinstall"), ran("node_modules/esbuild", "preinstall")})
 	if len(r.Problems) != 1 || !strings.Contains(r.Problems[0], "esbuild@0.18.0 (node_modules/vite/node_modules/esbuild)") {
 		t.Errorf("problems: %v", r.Problems)
+	}
+}
+
+func TestCheckRoutingOptionalFailures(t *testing.T) {
+	inv := lockfile.Inventory{Packages: []lockfile.Package{
+		{Path: "node_modules/opt", Name: "opt", Version: "1.0.0", Scripted: true, Optional: true, Events: []string{"install", "postinstall"}},
+		{Path: "node_modules/req", Name: "req", Version: "1.0.0", Scripted: true, Events: []string{"postinstall"}},
+	}}
+	optFailed := func(path, event string) runlog.Entry {
+		return runlog.Entry{Path: path, Event: event, Action: runlog.OptionalFailed, ExitCode: 1}
+	}
+	// The optional package failed at install, and its postinstall was
+	// skipped: both went through the shim.
+	r := checkRouting(inv, []runlog.Entry{optFailed("node_modules/opt", "install"), optFailed("node_modules/opt", "postinstall"), ran("node_modules/req", "postinstall")})
+	if len(r.Problems) != 0 || r.OptionalFailed != 2 || r.Ran != 1 {
+		t.Errorf("routing = %+v", r)
+	}
+	// Only an optional package can fail that way.
+	r = checkRouting(inv, []runlog.Entry{ran("node_modules/opt", "install"), ran("node_modules/opt", "postinstall"), optFailed("node_modules/req", "postinstall")})
+	if !strings.Contains(strings.Join(r.Problems, "\n"), "req@1.0.0 (node_modules/req): the shim recorded its postinstall script as an optional failure, but it isn't optional") {
+		t.Errorf("problems: %v", r.Problems)
+	}
+}
+
+// The M15 outcomes: what each package's log entries mean for the policy.
+func TestOutcomes(t *testing.T) {
+	inv := lockfile.Inventory{Packages: []lockfile.Package{
+		{Path: "node_modules/ok", Name: "ok", Version: "1", Scripted: true, Events: []string{"preinstall", "postinstall"}},
+		{Path: "node_modules/half", Name: "half", Version: "1", Scripted: true, Events: []string{"preinstall", "postinstall"}},
+		{Path: "node_modules/fails", Name: "fails", Version: "1", Scripted: true, Events: []string{"postinstall"}},
+		{Path: "node_modules/slow", Name: "slow", Version: "1", Scripted: true, Events: []string{"postinstall"}},
+		{Path: "node_modules/opt", Name: "opt", Version: "1", Scripted: true, Optional: true, Events: []string{"install"}},
+		{Path: "node_modules/never", Name: "never", Version: "1", Scripted: true, Events: []string{"install"}},
+		{Path: "node_modules/lockonly", Name: "lockonly", Version: "1", Scripted: true},
+		{Path: "node_modules/denied", Name: "denied", Version: "1", Scripted: true, DeniedByNPM: true, Events: []string{"install"}},
+		{Path: "node_modules/elsewhere", Name: "elsewhere", Version: "1", Scripted: true, Optional: true, Stale: true},
+		{Path: "node_modules/refused", Name: "refused", Version: "1", Scripted: true, Events: []string{"install"}},
+	}}
+	entries := []runlog.Entry{
+		ran("node_modules/ok", "preinstall"), ran("node_modules/ok", "postinstall"),
+		ran("node_modules/half", "preinstall"), // npm stopped before its postinstall
+		{Path: "node_modules/fails", Event: "postinstall", Action: runlog.Ran, ExitCode: 1},
+		{Path: "node_modules/slow", Event: "postinstall", Action: runlog.Ran, ExitCode: 124, TimedOut: true},
+		{Path: "node_modules/opt", Event: "install", Action: runlog.OptionalFailed, ExitCode: 1},
+		ran("node_modules/lockonly", "install"),
+		{Path: "node_modules/denied", Event: "install", Action: runlog.DeniedByNPM},
+		{Path: "node_modules/refused", Event: "install", Action: runlog.Refused, Reason: "forged"},
+	}
+	got, remove := outcomes(inv, entries)
+	want := map[string]decide.Outcome{
+		"node_modules/ok":       decide.Succeeded,
+		"node_modules/half":     decide.NotRun,
+		"node_modules/fails":    decide.Failed,
+		"node_modules/slow":     decide.Failed,
+		"node_modules/opt":      decide.Failed,
+		"node_modules/never":    decide.NotRun,
+		"node_modules/lockonly": decide.Succeeded,
+		"node_modules/refused":  decide.Failed,
+	}
+	for path, w := range want {
+		if got[path] != w {
+			t.Errorf("%s: %v, want %v", path, got[path], w)
+		}
+	}
+	for _, path := range []string{"node_modules/denied", "node_modules/elsewhere"} {
+		if o, ok := got[path]; ok {
+			t.Errorf("%s isn't expected to run, but has outcome %v", path, o)
+		}
+	}
+	if len(remove) != 1 || remove[0].Path != "node_modules/opt" {
+		t.Errorf("remove = %+v, want only the optional package that failed", remove)
+	}
+}
+
+// A failure stays a failure: a later success of another event, or an
+// optional-failed entry claimed for a package that isn't optional, never
+// turns it into something removable or pinnable.
+func TestOutcomesNeverSoftenFailures(t *testing.T) {
+	inv := lockfile.Inventory{Packages: []lockfile.Package{
+		{Path: "node_modules/a", Name: "a", Version: "1", Scripted: true, Events: []string{"preinstall", "postinstall"}},
+	}}
+	got, remove := outcomes(inv, []runlog.Entry{
+		{Path: "node_modules/a", Event: "preinstall", Action: runlog.Ran, ExitCode: 3},
+		ran("node_modules/a", "postinstall"),
+		{Path: "node_modules/a", Event: "postinstall", Action: runlog.OptionalFailed, ExitCode: 1},
+	})
+	if got["node_modules/a"] != decide.Failed || len(remove) != 0 {
+		t.Errorf("outcome %v, remove %v", got["node_modules/a"], remove)
 	}
 }

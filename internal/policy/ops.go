@@ -89,6 +89,40 @@ func (p *Policy) Grant(name string, g Permissions) bool {
 	return !ok || !samePermissions(before, e.Permissions)
 }
 
+// Widens lists the packages whose permissions in next go beyond those in
+// base, sorted. guardpm checks this before writing a policy it changed on
+// its own: automatic changes (pins, re-pins, pruning) never grant anything
+// (spec D5); only Grant, called by `guardpm approve`, does.
+func Widens(base, next *Policy) []string {
+	var out []string
+	for name, e := range next.Packages {
+		var old Permissions
+		if b, ok := base.Packages[name]; ok {
+			old = b.Permissions
+		}
+		if !within(e.Permissions, old) {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// within reports whether p grants nothing that limit doesn't.
+func within(p, limit Permissions) bool {
+	return (!p.BuildTools || limit.BuildTools) && (!p.ExecOwnFiles || limit.ExecOwnFiles) &&
+		subset(p.Network, limit.Network) && subset(p.Env, limit.Env)
+}
+
+func subset(a, b []string) bool {
+	for _, s := range a {
+		if !slices.Contains(b, s) {
+			return false
+		}
+	}
+	return true
+}
+
 func samePermissions(a, b Permissions) bool {
 	return a.BuildTools == b.BuildTools && a.ExecOwnFiles == b.ExecOwnFiles &&
 		slices.Equal(sortedUnique(a.Network), sortedUnique(b.Network)) &&
