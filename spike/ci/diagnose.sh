@@ -9,14 +9,20 @@ set -u
 
 section() { printf '\n== %s\n' "$1"; }
 
+TRY_OUT="$(mktemp)"
+trap 'rm -f "$TRY_OUT"' EXIT
+
 try() { # try <label> <command...>
   local label=$1 out status
   shift
-  if out=$("$@" 2>&1 | tr -d '\0'); [ "${PIPESTATUS[0]}" -eq 0 ]; then
+  "$@" > "$TRY_OUT" 2>&1
+  status=$?                              # the command's own exit status
+  out=$(tr -d '\0' < "$TRY_OUT")         # /proc attr files end in a NUL byte
+  out=${out//$'\n'/ | }
+  if [ "$status" -eq 0 ]; then
     echo "$label: ok${out:+ ($out)}"
   else
-    status=$?
-    echo "$label: FAILED (exit $status): ${out//$'\n'/ | }"
+    echo "$label: FAILED (exit $status): $out"
   fi
 }
 
@@ -38,7 +44,7 @@ echo "module enabled: $(cat /sys/module/apparmor/parameters/enabled 2>/dev/null 
 echo "this shell's profile: $(tr -d '\0' < /proc/self/attr/current 2>/dev/null || echo n/a)"
 echo "profiles mentioning bwrap/userns/unpriv:"
 ls /etc/apparmor.d 2>/dev/null | grep -iE 'bwrap|userns|unpriv' | sed 's/^/  /' || echo "  (none)"
-for p in /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/bwrap; do
+for p in /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/bwrap /etc/apparmor.d/guardpm-bwrap; do
   if [ -f "$p" ]; then
     echo "--- $p (non-comment lines)"
     grep -vE '^\s*(#|$)' "$p" | sed 's/^/  /'

@@ -28,7 +28,19 @@ type Result struct {
 }
 
 func (h *harness) allProbes() []Result {
-	var rs []Result
+	// P0: every other probe needs the outer sandbox. If it can't start, say
+	// so once, clearly, instead of reporting a wall of derived failures.
+	p0 := Result{ID: "P0", Question: "Can the OUTER sandbox start at all (one level of bwrap with the planned flags)?"}
+	pre := h.run(opts{outerOnly: true, cmd: []string{"/usr/bin/true"}})
+	if pre.Code != 0 {
+		p0.Status = "FAIL"
+		p0.Observed = "no: " + firstLine(pre.Stderr) + " (no other probe can run, so none were attempted)"
+		p0.Details = []string{describe(pre)}
+		return []Result{p0}
+	}
+	p0.Status, p0.Observed = "PASS", "yes"
+
+	rs := []Result{p0}
 	rs = append(rs, h.probeNested())
 	rs = append(rs, h.probeInnerUserNS()...)
 	rs = append(rs, h.probeLandlockABI())
@@ -62,6 +74,18 @@ func check(kv, want map[string]string) (status, observed string) {
 		parts = append(parts, k+"="+got+mark)
 	}
 	return status, strings.Join(parts, ", ")
+}
+
+// innerFailed reports whether a bwrap layer itself refused to start before
+// the probe's command ran (bwrap prefixes its own errors with "bwrap:").
+// INFO probes must not draw conclusions from such runs.
+func innerFailed(out runOut) bool {
+	return out.Code != 0 && strings.Contains(out.Stderr, "bwrap:")
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return line
 }
 
 func describe(out runOut) string {
@@ -110,6 +134,9 @@ func (h *harness) probeInnerUserNS() []Result {
 	out := h.run(opts{cmd: []string{"/bin/sh", "-c", userNSScript}})
 	kv := out.kv()
 	a.Observed = fmt.Sprintf("userns=%s, bwrap=%s", kv["userns"], kv["bwrap"])
+	if innerFailed(out) {
+		a.Status, a.Observed = "FAIL", "inner sandbox did not start: "+firstLine(out.Stderr)
+	}
 	a.Details = []string{describe(out)}
 
 	b := Result{ID: "P1c", Question: "Inner sandbox WITH --unshare-user --disable-userns (outer unchanged): does it still start, and are further namespaces blocked for the script?"}
@@ -232,7 +259,9 @@ if sh /tmp/pkg/hello.sh >/dev/null 2>&1; then echo via_sh=ok; else echo via_sh=d
 			target...)
 		out := h.run(opts{cmd: cmd})
 		kv := out.kv()
-		if c.info {
+		if c.info && innerFailed(out) {
+			r.Status, r.Observed = "FAIL", "inner sandbox did not start: "+firstLine(out.Stderr)
+		} else if c.info {
 			r.Status = "INFO"
 			switch c.id {
 			case "P3b":
@@ -265,11 +294,15 @@ func (h *harness) probeSeccomp() []Result {
 	syscalls := func(kv map[string]string) string {
 		return fmt.Sprintf("ptrace=%s keyctl=%s io_uring=%s", kv["ptrace"], kv["keyctl"], kv["io_uring"])
 	}
+	baselineStarted := baseline.Code == 0 && bkv["ptrace"] != ""
 	rs := []Result{{
 		ID: "P4-baseline", Status: "INFO",
 		Question: "Without any seccomp filter, what do ptrace/keyctl/io_uring return inside the nested sandbox? (reference for P4a–c)",
 		Observed: syscalls(bkv), Details: []string{describe(baseline)},
 	}}
+	if !baselineStarted {
+		rs[0].Status, rs[0].Observed = "FAIL", "inner sandbox did not start without any filter: "+firstLine(baseline.Stderr)
+	}
 	for i, f := range filters {
 		r := Result{
 			ID:       fmt.Sprintf("P4%c", 'a'+i),
@@ -281,14 +314,17 @@ func (h *harness) probeSeccomp() []Result {
 		blocked := func(k string) bool { return kv[k] == "EPERM" && bkv[k] != "EPERM" }
 		switch f.name {
 		case "block-userns":
-			if started {
+			switch {
+			case !baselineStarted:
+				r.Status, r.Observed = "FAIL", "inconclusive: the inner sandbox doesn't start even without a filter"
+			case started:
 				r.Status, r.Observed = "FAIL", "inner started even though user namespaces were blocked: "+syscalls(kv)
-			} else {
-				r.Status, r.Observed = "PASS", "inner failed to start, as expected for this control"
+			default:
+				r.Status, r.Observed = "PASS", "inner failed to start, as expected for this control: "+firstLine(out.Stderr)
 			}
 		default:
 			if !started {
-				r.Status, r.Observed = "FAIL", "inner sandbox did not start"
+				r.Status, r.Observed = "FAIL", "inner sandbox did not start: "+firstLine(out.Stderr)
 			} else {
 				r.Status, r.Observed = "PASS", "inner started; "+syscalls(kv)
 				if kv["ptrace"] != "EPERM" {
@@ -427,9 +463,13 @@ func (h *harness) probeTeardown() []Result {
 	out := h.run(opts{cmd: []string{"/bin/sh", "-c", `setsid sleep 301.5 >/dev/null 2>&1 & echo started=1`}})
 	time.Sleep(300 * time.Millisecond)
 	left := pgrep(`^sleep 301\.5`)
-	a.Status, a.Observed = "PASS", "no process left behind"
-	if len(left) > 0 {
+	switch {
+	case out.Code != 0 || out.kv()["started"] != "1":
+		a.Status, a.Observed = "FAIL", "inconclusive: the script never ran: "+firstLine(out.Stderr)
+	case len(left) > 0:
 		a.Status, a.Observed = "FAIL", fmt.Sprintf("still running on host: pids %v", left)
+	default:
+		a.Status, a.Observed = "PASS", "no process left behind"
 	}
 	a.Details = []string{describe(out)}
 
@@ -480,6 +520,11 @@ func (h *harness) probeTiming() []Result {
 		r.Observed = fmt.Sprintf("p50 %.1f ms, p95 %.1f ms, max %.1f ms over %d runs (%d failed)", t.P50ms, t.P95ms, t.MaxMs, t.N, t.Fails)
 		if t.FirstError != "" {
 			r.Details = []string{"first error: " + truncate(t.FirstError, 500)}
+		}
+		if t.N-t.Fails <= 0 {
+			r.Status = "FAIL"
+			r.Observed = "no successful runs"
+			return r
 		}
 		if targetP50 > 0 {
 			r.Status = "PASS"

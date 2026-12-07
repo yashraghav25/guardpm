@@ -1,0 +1,297 @@
+{
+  "env": [
+    {
+      "Name": "date",
+      "Value": "2026-12-07T14:07:24Z"
+    },
+    {
+      "Name": "ci",
+      "Value": "GitHub Actions (ubuntu24 20261129.29.1)"
+    },
+    {
+      "Name": "os",
+      "Value": "Ubuntu 24.04.5 LTS"
+    },
+    {
+      "Name": "kernel",
+      "Value": "7.0.0-1020-azure x86_64"
+    },
+    {
+      "Name": "bwrap",
+      "Value": "bubblewrap 0.9.0"
+    },
+    {
+      "Name": "go",
+      "Value": "go1.27.4"
+    },
+    {
+      "Name": "node",
+      "Value": "v26.14.0"
+    },
+    {
+      "Name": "landlock ABI",
+      "Value": "8"
+    },
+    {
+      "Name": "kernel.apparmor_restrict_unprivileged_userns",
+      "Value": "1"
+    },
+    {
+      "Name": "user.max_user_namespaces",
+      "Value": "58121"
+    },
+    {
+      "Name": "kernel.io_uring_disabled",
+      "Value": "0"
+    }
+  ],
+  "results": [
+    {
+      "id": "P1",
+      "question": "Does bwrap start nested inside bwrap with the planned flags on both layers, and is the inner sandbox isolated (no /mnt, no real home, no outer run folder, no network, clean env)?",
+      "status": "FAIL",
+      "observed": "hosthome=(missing) (expected absent), inner=(missing) (expected ok), mnt=(missing) (expected absent), net=(missing) (expected blocked), outer_run=(missing) (expected absent); env vars: ",
+      "details": [
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P1b",
+      "question": "Inner sandbox WITHOUT --disable-userns: can a script create its own user namespace / sandbox?",
+      "status": "INFO",
+      "observed": "userns=, bwrap=",
+      "details": [
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P1c",
+      "question": "Inner sandbox WITH --unshare-user --disable-userns (outer unchanged): does it still start, and are further namespaces blocked for the script?",
+      "status": "FAIL",
+      "observed": "bwrap=(missing) (expected blocked), inner=(missing) (expected ok), userns=(missing) (expected blocked)",
+      "details": [
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P2",
+      "question": "Landlock ABI on the host, and inside a nested sandbox?",
+      "status": "FAIL",
+      "observed": "host ABI 8, nested ABI ",
+      "details": [
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P3a",
+      "question": "Landlock EXECUTE inside a nested sandbox: with only sh, node and the ELF loader allowed, do node and sh work while /usr/bin/cat and a freshly dropped binary are denied?",
+      "status": "FAIL",
+      "observed": "cat=(missing) (expected denied), dropped=(missing) (expected denied), node=(missing) (expected ok)",
+      "details": [
+        "exec allow: [/usr/bin/dash /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 /opt/hostedtoolcache/node/26.14.0/x64/bin/node]; write allow: []",
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P3b",
+      "question": "Is the ELF loader (ld-linux) itself subject to Landlock EXECUTE? node allowed, loader NOT allowed.",
+      "status": "INFO",
+      "observed": "node failed to start: the ELF loader IS subject to Landlock EXECUTE and must be allowed",
+      "details": [
+        "exec allow: [/opt/hostedtoolcache/node/26.14.0/x64/bin/node]; write allow: []",
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P3c",
+      "question": "Same as P3b but with the loader allowed: does node run?",
+      "status": "FAIL",
+      "observed": "node=(missing) (expected ok)",
+      "details": [
+        "exec allow: [/opt/hostedtoolcache/node/26.14.0/x64/bin/node /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]; write allow: []",
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P3d",
+      "question": "Landlock write rules: writes allowed beneath /tmp and /dev/null only. Is /tmp writable, the fake home not, /dev/null still usable?",
+      "status": "FAIL",
+      "observed": "devnull=(missing) (expected ok), home=(missing) (expected denied), tmp=(missing) (expected ok)",
+      "details": [
+        "exec allow: [/usr/bin/dash /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]; write allow: [/tmp /dev/null]",
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P3e",
+      "question": "If write rules are on but /dev/null is NOT explicitly allowed, can scripts still redirect to /dev/null?",
+      "status": "INFO",
+      "observed": "devnull=: /dev/null must be in the write allowlist when write rules are on",
+      "details": [
+        "exec allow: [/usr/bin/dash /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]; write allow: [/tmp]",
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P3f",
+      "question": "A shell script inside the package folder (/tmp/pkg/hello.sh): denied when run directly (no EXECUTE on the folder), but allowed as `sh hello.sh`?",
+      "status": "FAIL",
+      "observed": "direct=(missing) (expected denied), via_sh=(missing) (expected ok)",
+      "details": [
+        "exec allow: [/usr/bin/dash /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]; write allow: []",
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P3g",
+      "question": "Same script with EXECUTE granted beneath the package folder: does it run directly?",
+      "status": "FAIL",
+      "observed": "direct=(missing) (expected ok)",
+      "details": [
+        "exec allow: [/usr/bin/dash /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 /tmp/pkg]; write allow: []",
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P4-baseline",
+      "question": "Without any seccomp filter, what do ptrace/keyctl/io_uring return inside the nested sandbox? (reference for P4a–c)",
+      "status": "INFO",
+      "observed": "ptrace= keyctl= io_uring=",
+      "details": [
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P4a",
+      "question": "seccomp filter \"ptrace-only\" (smallest possible hardening) on the OUTER sandbox: can the inner bwrap still start?",
+      "status": "FAIL",
+      "observed": "inner sandbox did not start",
+      "details": [
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P4b",
+      "question": "seccomp filter \"hardening\" (a realistic default-deny list for install scripts (no namespace-related syscalls)) on the OUTER sandbox: can the inner bwrap still start?",
+      "status": "FAIL",
+      "observed": "inner sandbox did not start",
+      "details": [
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P4c",
+      "question": "seccomp filter \"block-userns\" (control: what a typical container profile does; nesting is expected to FAIL) on the OUTER sandbox: can the inner bwrap still start?",
+      "status": "PASS",
+      "observed": "inner failed to start, as expected for this control",
+      "details": [
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P5a",
+      "question": "Host Unix socket → outer run folder → inner (--ro-bind of the single socket file) → loopback forwarder: does an HTTP request from the inner sandbox reach the host?",
+      "status": "FAIL",
+      "observed": "body=(missing) (expected hello-from-host-via-pkgA.sock/hello), outer_run=(missing) (expected absent); host server saw 0 request(s)",
+      "details": [
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P5b",
+      "question": "Host Unix socket → outer run folder → inner (--bind of the single socket file) → loopback forwarder: does an HTTP request from the inner sandbox reach the host?",
+      "status": "FAIL",
+      "observed": "body=(missing) (expected hello-from-host-via-pkgA.sock/hello), outer_run=(missing) (expected absent); host server saw 0 request(s)",
+      "details": [
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P6a",
+      "question": "Decoy ~/.aws/credentials bind-mounted into the inner sandbox; script does: stat only (`[ -e ]`). Does the HOST-side inotify watcher see it?",
+      "status": "FAIL",
+      "observed": "credentials opened=false; no events",
+      "details": [
+        "exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P6b",
+      "question": "Decoy ~/.aws/credentials bind-mounted into the inner sandbox; script does: list the directory (`ls ~/.aws`). Does the HOST-side inotify watcher see it?",
+      "status": "FAIL",
+      "observed": "credentials opened=false; no events",
+      "details": [
+        "exit 1 in 3ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P6c",
+      "question": "Decoy ~/.aws/credentials bind-mounted into the inner sandbox; script does: read with `cat`. Does the HOST-side inotify watcher see it?",
+      "status": "FAIL",
+      "observed": "credentials opened=false; no events",
+      "details": [
+        "exit 1 in 3ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P6d",
+      "question": "Decoy ~/.aws/credentials bind-mounted into the inner sandbox; script does: read with node `fs.readFileSync`. Does the HOST-side inotify watcher see it?",
+      "status": "FAIL",
+      "observed": "credentials opened=false; no events",
+      "details": [
+        "exit 1 in 3ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P7a",
+      "question": "A script starts a detached background process (setsid … \u0026) and exits normally. Is that process gone once the sandboxes exit?",
+      "status": "PASS",
+      "observed": "no process left behind",
+      "details": [
+        "exit 1 in 3ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P7b",
+      "question": "Scripts still running (one detached with setsid) when guardpm kills the OUTER bwrap from the host. Is everything inside both layers gone?",
+      "status": "FAIL",
+      "observed": "0 sandboxed sleep process(es) before kill, 0 after"
+    },
+    {
+      "id": "P8a",
+      "question": "Start-up cost of ONE bwrap sandbox running /usr/bin/true (host baseline)",
+      "status": "INFO",
+      "observed": "p50 0.0 ms, p95 0.0 ms, max 0.0 ms over 100 runs (100 failed)",
+      "details": [
+        "first error: exit status 1: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P8b",
+      "question": "Fresh outer + inner sandbox per run (worst case; guardpm starts the outer once per install)",
+      "status": "INFO",
+      "observed": "p50 0.0 ms, p95 0.0 ms, max 0.0 ms over 100 runs (100 failed)",
+      "details": [
+        "first error: exit status 1: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P8c",
+      "question": "Inner sandbox started from inside an existing outer sandbox (the real per-script cost)",
+      "status": "INFO",
+      "observed": "p50 0.0 ms, p95 0.0 ms, max 0.0 ms over 0 runs (0 failed)",
+      "details": [
+        "first error: could not run time-loop in outer sandbox: exit 1 in 3ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    },
+    {
+      "id": "P8d",
+      "question": "Inner sandbox + Landlock exec wrapper, from inside the outer (per-script cost incl. __exec)",
+      "status": "PASS",
+      "observed": "p50 0.0 ms, p95 0.0 ms, max 0.0 ms over 0 runs (0 failed) — benchmark target p50 \u003c 50 ms, p95 \u003c 150 ms",
+      "details": [
+        "first error: could not run time-loop in outer sandbox: exit 1 in 2ms; stderr: bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"
+      ]
+    }
+  ]
+}

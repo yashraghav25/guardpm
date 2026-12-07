@@ -3,7 +3,9 @@
 # arrives in M4. See docs/milestones.md, M3.
 #
 # Rules for this workflow (spec D1, milestone M3):
-#   - sudo is used ONLY to apt-install bubblewrap; no sysctl or AppArmor changes
+#   - sudo is used ONLY to apt-install bubblewrap, plus, in the one variant
+#     labelled `bwrap-profile`, to load the AppArmor profile under test.
+#     No sysctl changes anywhere.
 #   - third-party code is limited to official actions pinned to commit SHAs
 name: spike-probes
 
@@ -17,14 +19,18 @@ permissions:
 
 jobs:
   probes:
-    name: probes (${{ matrix.os }})
+    name: probes (${{ matrix.os }}, ${{ matrix.apparmor }})
     strategy:
       fail-fast: false
       matrix:
         # ubuntu-24.04 is the target: AppArmor restricts unprivileged user
-        # namespaces there. ubuntu-22.04 has no such restriction and serves
-        # as the comparison.
-        os: [ubuntu-24.04, ubuntu-22.04]
+        # namespaces there (run 1: even one level of bwrap fails).
+        # `bwrap-profile` tests whether granting bwrap `userns` fixes that.
+        # ubuntu-22.04 has no such restriction and serves as the comparison.
+        include:
+          - { os: ubuntu-24.04, apparmor: default }
+          - { os: ubuntu-24.04, apparmor: bwrap-profile }
+          - { os: ubuntu-22.04, apparmor: default }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
 
@@ -46,6 +52,12 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bubblewrap
+
+      - name: "Experiment: AppArmor profile granting bwrap user namespaces"
+        if: matrix.apparmor == 'bwrap-profile'
+        run: |
+          sudo install -m 0644 spike/ci/apparmor/guardpm-bwrap /etc/apparmor.d/guardpm-bwrap
+          sudo apparmor_parser -r /etc/apparmor.d/guardpm-bwrap
 
       - name: Diagnose namespaces and AppArmor
         run: bash spike/ci/diagnose.sh | tee "$RUNNER_TEMP/diagnose.txt"
@@ -76,7 +88,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: spike-results-${{ matrix.os }}
+          name: spike-results-${{ matrix.os }}-${{ matrix.apparmor }}
           path: |
             ${{ runner.temp }}/diagnose.txt
             ${{ runner.temp }}/m2-results/

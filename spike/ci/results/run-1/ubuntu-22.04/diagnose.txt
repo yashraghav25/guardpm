@@ -1,0 +1,33 @@
+
+== system
+Linux 6.8.0-1073-azure x86_64
+Ubuntu 22.04.5 LTS
+user: runner (uid 1001)
+
+== namespace sysctls
+/proc/sys/kernel/apparmor_restrict_unprivileged_userns = 0
+/proc/sys/kernel/apparmor_restrict_unprivileged_unconfined = 0
+/proc/sys/kernel/unprivileged_userns_clone = 1
+/proc/sys/user/max_user_namespaces = 63848
+
+== apparmor
+module enabled: Y
+this shell's profile: unconfined
+profiles mentioning bwrap/userns/unpriv:
+
+== bwrap
+-rwxr-xr-x 1 root root 72160 Sep 17 20:13 /usr/bin/bwrap
+bubblewrap 0.6.1
+
+== this shell
+NoNewPrivs:	0
+Seccomp:	0
+Seccomp_filters:	0
+
+== nesting steps
+unshare -U, no bwrap: ok
+bwrap, one level: ok
+unshare -U inside bwrap: ok
+bwrap nested in bwrap: ok
+bwrap nested, inner --disable-userns: ok (bwrap: Unknown option --disable-userns)
+profile seen inside nested bwrap: ok (unconfined)

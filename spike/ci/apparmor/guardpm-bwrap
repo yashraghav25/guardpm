@@ -1,0 +1,18 @@
+# M3 experiment (spike only, not a product file yet).
+#
+# On Ubuntu 24.04+, kernel.apparmor_restrict_unprivileged_userns=1 lets an
+# unconfined program create a user namespace but strips its capabilities
+# inside it, so bwrap cannot even bring up loopback in its new network
+# namespace. This profile is Ubuntu's documented pattern for granting one
+# specific program the `userns` permission; nothing else about bwrap's
+# confinement changes (it stays unconfined, as it is today).
+#
+# Loaded in CI with:  sudo apparmor_parser -r /etc/apparmor.d/guardpm-bwrap
+abi <abi/4.0>,
+include <tunables/global>
+
+profile guardpm-bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+
+  include if exists <local/guardpm-bwrap>
+}

@@ -7,7 +7,7 @@ Evidence for the assumptions in [spec.md](spec.md), gathered by milestones M1–
 |---|---|
 | M1 — npm behaviour probes | ✅ Done (WSL), 2026-12-07 |
 | M2 — sandbox primitives on WSL | ✅ Done (WSL), 2026-12-07 |
-| M3 — CI run and go/no-go | ⏳ Not started |
+| M3 — CI run and go/no-go | 🔶 In progress: run 1 done (finding below), run 2 (AppArmor profile experiment) pending |
 
 ---
 
@@ -138,3 +138,40 @@ Some packages' install scripts run a file they ship, such as `"install": "./scri
 | **A. Off by default, grantable per package ✅ chosen** | New permission `execOwnFiles` (`guardpm approve <pkg> --exec-own`) allows execute **only** inside that package's own folder. The report flags packages that have both `execOwnFiles` **and** network access, since that pair can download and run a binary. | Keeps D7's promise for the 95%+ of scripted packages that don't need it. Packages that do need it fail clearly at first install with "tried to execute `<file>`", and the grant is visible in review. One more permission type. |
 | B. Always allowed for the package's own folder | Every inner sandbox gets execute on its own folder | Most compatible. But dropped or downloaded binaries can always run; only the filesystem view, network and environment rules still contain them. |
 | C. Never allowed | Packages that run their own files just fail | Simplest and strictest, but there's no way to make such a package work short of patching it. |
+
+---
+
+## M3 — CI run and go/no-go
+
+**Workflow:** [`.github/workflows/spike-probes.yml`](../.github/workflows/spike-probes.yml). It runs the M1 and M2 probes plus [`spike/ci/diagnose.sh`](../spike/ci/diagnose.sh) on GitHub-hosted runners. Actions are pinned to commit SHAs, and `sudo` is used only to apt-install bubblewrap. Node is 26.14.0 and Go 1.27.4, as on WSL.
+
+### Run 1 (2026-12-07, run 47837949247, commit 3a99a0c)
+
+Evidence: [`spike/ci/results/run-1/`](../spike/ci/results/run-1/), with the diagnostics, M2 summary and JSON, and M1 summary per OS.
+
+| | ubuntu-24.04 (target) | ubuntu-22.04 (comparison) |
+|---|---|---|
+| Image / kernel | ubuntu24 20261129.29.1 / 7.0.0-1020-azure | ubuntu22 20261129.378.1 / 6.8.0-1073-azure |
+| `kernel.apparmor_restrict_unprivileged_userns` | **1**, with the AppArmor module enabled | 0 |
+| AppArmor profile for bwrap on the image | **none** (only `lxc-usernsexec` and `unprivileged_userns`) | none (not needed) |
+| bubblewrap from apt | 0.9.0 | **0.6.1** |
+| Landlock ABI | 8 | 4 |
+| `unshare -U` with no bwrap | works | works |
+| **One level of bwrap with `--unshare-all`** | ❌ **`bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`** | ✅ |
+| M2 probes | 17 failures, all caused by the line above: no sandbox could start | **All pass except P1c**: bwrap 0.6.1 has no `--disable-userns` (it was added in 0.8.0) |
+| M1 npm probes | npm behaved exactly as on WSL. Only the probes that wrap npm in bwrap (to cut the network) failed, for the same reason. | Same as WSL. npm ran at most 3 scripts at once on this 4-vCPU runner (10 on WSL). |
+
+**What this means:**
+- **The problem isn't nesting.** On 24.04 with the restriction active, an unconfined, unprivileged process *can* create a user namespace (`unshare -U` works). But AppArmor then puts it under the `unprivileged_userns` profile, which removes its capabilities inside the namespace.
+- bwrap's very first privileged step, configuring loopback in its new network namespace, is refused. Mounting would be refused too.
+- So **no bwrap sandbox of any depth works there without an AppArmor change.** The broker fallback (D13) wouldn't help, because it still needs one level of bwrap.
+- Ubuntu's documented remedy is an AppArmor profile that grants the specific program the `userns` permission. Run 2 tests exactly that: [`spike/ci/apparmor/guardpm-bwrap`](../spike/ci/apparmor/guardpm-bwrap), scoped to `/usr/bin/bwrap` and loaded with `apparmor_parser`. That's the only extra `sudo`, and it runs only in a separate `bwrap-profile` variant.
+
+**Harness bugs found in run 1, all fixed before run 2:**
+- `diagnose.sh` reported failed steps as "ok": it checked the exit status of `tr` rather than bwrap. Its labels in run 1 are therefore wrong, but the error text it printed is accurate.
+- On 24.04, P7a and P8d "passed" even though no sandbox ever started, and some INFO probes drew conclusions from runs that never started.
+- A new **P0 preflight** now stops with one clear failure when the outer sandbox can't start at all.
+
+### Run 2
+
+_Pending: you push, then I read the results._
