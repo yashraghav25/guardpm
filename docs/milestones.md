@@ -219,15 +219,17 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Review focus:** the refusal rules, which are a security boundary.
 **Provisional commit:** `feat(lockfile): inventory scripted packages and add ci --plan`
 
-### M8 — Fetch phase
+### M8 — Fetch phase ✅
+
+**Status:** done 2026-12-07 (commit ed0c6c5). CI run 47870395016 is green on both runners: all 22 fixtures installed with no script running, even with .npmrc and the environment set to re-enable scripts. On ubuntu-22.04 the preflight prints the old-bubblewrap warning and continues (U2). Mutation-checked: removing the --ignore-scripts guard makes the end-to-end test fail.
 
 **Blocked by:** M5, M7.
 **Delivers:** `guardpm ci` downloads and lays out packages with no package code running.
 
-- [ ] Preflight: the `doctor` checks reused, plus refusing root, `/mnt` and a symlinked `node_modules`
-- [ ] Run `npm ci --ignore-scripts` on the host and show npm's output. A failing npm gives exit code 2 with npm's message.
-- [ ] *Intermediate state, stated in the output:* "N packages have install scripts. Running them is not implemented yet." Exit code 1.
-- [ ] End-to-end test: a hostile fixture's marker is **not** created, proving no script ran
+- [x] Preflight: the `doctor` checks reused, plus refusing root, `/mnt` and a symlinked `node_modules`
+- [x] Run `npm ci --ignore-scripts` on the host and show npm's output. A failing npm gives exit code 2 with npm's message.
+- [x] *Intermediate state, stated in the output:* "N packages have install scripts. Running them is not implemented yet." Exit code 1.
+- [x] End-to-end test: a hostile fixture's marker is **not** created, proving no script ran
 
 **Review focus:** that there's no path where `npm ci` runs without `--ignore-scripts`.
 **Provisional commit:** `feat(ci): fetch dependencies with scripts disabled`

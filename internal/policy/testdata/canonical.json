@@ -1,0 +1,57 @@
+{
+  "packages": {
+    "@img/sharp-linux-x64": {
+      "note": "Downloads libvips from GitHub releases; reviewed <2026-12-07> & approved.",
+      "permissions": {
+        "buildTools": false,
+        "env": [
+          "SHARP_IGNORE_GLOBAL_LIBVIPS"
+        ],
+        "execOwnFiles": false,
+        "network": [
+          "github.com",
+          "objects.githubusercontent.com"
+        ]
+      },
+      "pins": [
+        {
+          "integrity": "sha512-q5/OWjLzQXv0Pt+gK8TYOHfB6xSdVpFZ6bUW0vJbR8ZNQyrqXOh8yyjXkoMtt7a2+pwsFhRyHKlj0LYq7xZf8w==",
+          "version": "0.34.2"
+        }
+      ]
+    },
+    "better-sqlite3": {
+      "permissions": {
+        "buildTools": true,
+        "env": [],
+        "execOwnFiles": false,
+        "network": []
+      },
+      "pins": [
+        {
+          "integrity": "sha512-Bm0AhUZqVY9i6LOjGkQ3vmDnoEMfuKjzeFQK2EXmcoFk3o5Gf3ZEa9dX7LIUo1v1sQ3dJ3Jd1Nn5NMzN6zYH7Q==",
+          "version": "11.9.0"
+        },
+        {
+          "integrity": "sha512-7m9gHxZ2+4PXlqJ9Q3QK5gcIc8mNBf4WpE5tOYvAmGRpN6Rr2ZgKbqNw9y+o2yhQvqZf3aTt7u0Xg3nq1WmQJA==",
+          "version": "11.10.0"
+        }
+      ]
+    },
+    "esbuild": {
+      "permissions": {
+        "buildTools": false,
+        "env": [],
+        "execOwnFiles": false,
+        "network": []
+      },
+      "pins": [
+        {
+          "integrity": "sha512-BXq5mqc8ltbaN34cDqWuYKyNhX8D/Z0J1xdtdQ8UcIIIyJyz+ZMKUt58tF3SrZ85jcfN/PZYhjR5uDQAYNVbuw==",
+          "version": "0.25.0"
+        }
+      ]
+    }
+  },
+  "schemaVersion": 1
+}
