@@ -289,17 +289,19 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Review focus:** the mount list. Anything mounted is visible to malware.
 **Provisional commit:** `feat(sandbox): run scripts in an inner bwrap sandbox`
 
-### M12 — Outer sandbox and pass-through shim
+### M12 — Outer sandbox and pass-through shim ✅
+
+**Status:** done 2026-12-08 (commit f8ad16a). CI run 47902641849 is green on both runners; it was started by hand because GitHub created no run for the push. `guardpm ci` runs `npm rebuild` inside the outer sandbox: with canaries in the environment and home, nothing reaches the host, native addons build offline, and nothing outlives a failed rebuild. Found along the way: both sandboxes need /etc/alternatives (cc and friends are symlinks through it). Mutation-checked: removing the outer PID namespace fails the teardown test.
 
 **Blocked by:** M8, M11.
 **Delivers:** `guardpm ci` runs **all dependency scripts inside the outer sandbox** through `npm rebuild --script-shell`. The shim runs each script directly, with no inner sandbox yet. Benign fixture projects now install fully.
 
-- [ ] Outer sandbox mounts from D6, including the minimal npm user config and cache in the run folder, and `npm_config_nodedir` when Node headers exist
-- [ ] `npm rebuild` is always called with `--dangerously-allow-all-scripts` (spec D16)
-- [ ] The `__shim` subcommand. Pass-through only at this stage, except that it refuses any argument shape other than `-c <script>`, and **skips root project scripts** (`deferred-root`, spec D7). *Intermediate state:* root scripts don't run at all until M24, and the output says so.
-- [ ] **The outer sandbox is killed as soon as npm exits**, success or failure, before anything is read (spec D6, M1 finding F1). Test: a failing script alongside a slow one leaves no process running afterwards.
-- [ ] End-to-end tests: benign fixtures work, including `native-addon` with the network off; `reads-real-home` and `reads-mnt` fail at the outer layer
-- [ ] Exit code 0 on success, and the intermediate message from M8 removed
+- [x] Outer sandbox mounts from D6, including the minimal npm user config and cache in the run folder, and `npm_config_nodedir` when Node headers exist
+- [x] `npm rebuild` is always called with `--dangerously-allow-all-scripts` (spec D16)
+- [x] The `__shim` subcommand. Pass-through only at this stage, except that it refuses any argument shape other than `-c <script>`, and **skips root project scripts** (`deferred-root`, spec D7). *Intermediate state:* root scripts don't run at all until M24, and the output says so.
+- [x] **The outer sandbox is killed as soon as npm exits**, success or failure, before anything is read (spec D6, M1 finding F1). Test: a failing script alongside a slow one leaves no process running afterwards.
+- [x] End-to-end tests: benign fixtures work, including `native-addon` with the network off; `reads-real-home` and `reads-mnt` fail at the outer layer
+- [x] Exit code 0 on success, and the intermediate message from M8 removed
 
 **Review focus:** the D6 "never mounted" list, and the teardown after npm exits.
 **Provisional commit:** `feat(ci): run npm rebuild inside an outer sandbox via script-shell`

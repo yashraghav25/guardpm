@@ -2,9 +2,10 @@
 //
 // Phases so far: 0 preflight, 1 fetch with no package code running (M8),
 // 2 inventory of what's now installed, 3 install scripts via `npm rebuild`
-// inside the outer sandbox (M12). Per-package inner sandboxes (M13), the
-// completeness check (M14), policy outcomes (M15) and the project's own
-// scripts (M24) come later; until then the output says what didn't happen.
+// inside the outer sandbox (M12), each script in its own inner sandbox
+// started by the shim (M13). The completeness check (M14), policy outcomes
+// (M15) and the project's own scripts (M24) come later; until then the
+// output says what didn't happen.
 package run
 
 import (
@@ -17,10 +18,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yashraghav25/guardpm/internal/decide"
 	"github.com/yashraghav25/guardpm/internal/doctor"
 	"github.com/yashraghav25/guardpm/internal/lockfile"
+	"github.com/yashraghav25/guardpm/internal/policy"
+	"github.com/yashraghav25/guardpm/internal/runplan"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
+
+// DefaultScriptTimeout bounds each package's install scripts (spec D7).
+const DefaultScriptTimeout = 10 * time.Minute
 
 // Outcome of a run; the CLI maps it to an exit code (spec D12).
 type Outcome int
@@ -55,6 +62,11 @@ type Env struct {
 	// NodeHeaders: node's installation has headers, so native addons build
 	// offline with npm_config_nodedir (spec D6).
 	NodeHeaders bool
+	// Hardening: bubblewrap supports --disable-userns, so inner sandboxes
+	// use it (spec D18, U2).
+	Hardening bool
+	// ScriptTimeout bounds each package's scripts (0 = DefaultScriptTimeout).
+	ScriptTimeout time.Duration
 	// TempDir is where the private run folder is created ("" = os.TempDir).
 	TempDir string
 	// Outer runs the outer sandbox and waits for it. When its command (npm)
@@ -72,6 +84,10 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 
 	// ---- phase 0: preflight. Nothing has been changed yet. ----
 	if _, err := lockfile.Load(e.FS()); err != nil {
+		return fail("%v", err)
+	}
+	pol, err := readPolicy(e.FS())
+	if err != nil {
 		return fail("%v", err)
 	}
 	if fi, err := e.Lstat("node_modules"); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
@@ -113,21 +129,27 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	}
 
 	// ---- phase 3: run install scripts with npm rebuild, inside the outer
-	// sandbox. (Per-package inner sandboxes arrive in M13.) ----
+	// sandbox. npm hands each script to the shim, which runs it in that
+	// package's own inner sandbox, as the plan says. ----
 	runDir, err := prepareRunDir(e.TempDir)
 	if err != nil {
 		return fail("preparing the run folder: %v", err)
 	}
 	defer os.RemoveAll(runDir)
+	planFile, err := runplan.Write(runDir, e.plan(inv, pol))
+	if err != nil {
+		return fail("writing the run plan: %v", err)
+	}
 	outer := sandbox.Outer{
 		ProjectDir: e.ProjectDir,
 		RunDir:     runDir,
+		PlanFile:   planFile,
 		NodeDir:    e.NodeDir,
 		Self:       e.Self,
 		Env:        npmSandboxEnv(runDir, e.NodeDir, e.NodeHeaders),
 		Command:    RebuildCommand,
 	}
-	say("running the install scripts of %s with `%s` inside guardpm's outer sandbox (no home folder, no network, no secrets)",
+	say("running the install scripts of %s with `%s` inside guardpm's outer sandbox (no home folder, no network, no secrets), each package in its own inner sandbox",
 		plural(len(toRun), "package"), strings.Join(RebuildCommand, " "))
 	res, err := e.Outer(outer, stdout, stderr)
 	switch {
@@ -141,8 +163,59 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 		return Incomplete
 	}
 	return finish(stdout, inv, fmt.Sprintf(
-		"\nInstall scripts ran for %s, inside guardpm's outer sandbox. They all shared it: per-package\nsandboxes and permissions arrive in milestones M13 and M15.",
+		"\nInstall scripts ran for %s, each in its own sandbox: only its own folder writable, no network,\nno secrets. Approved permissions take effect from milestone M17; until then every package runs with none.",
 		plural(len(toRun), "package")))
+}
+
+// readPolicy loads guardpm.policy.json from the project. A missing file is an
+// empty policy: every scripted package is new (spec D5).
+func readPolicy(fsys fs.FS) (*policy.Policy, error) {
+	data, err := fs.ReadFile(fsys, policy.FileName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return policy.New(), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	pol, err := policy.Load(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", policy.FileName, err)
+	}
+	return pol, nil
+}
+
+// plan is the run plan the shim works from: every scripted package with its
+// lockfile identity and decide's verdict (spec D7, milestone M13).
+func (e Env) plan(inv lockfile.Inventory, pol *policy.Policy) *runplan.Plan {
+	timeout := e.ScriptTimeout
+	if timeout <= 0 {
+		timeout = DefaultScriptTimeout
+	}
+	p := &runplan.Plan{
+		ProjectDir:           e.ProjectDir,
+		NodeDir:              e.NodeDir,
+		Hardening:            e.Hardening,
+		ScriptTimeoutSeconds: int(timeout / time.Second),
+		Packages:             []runplan.Package{},
+	}
+	for _, d := range decide.Decide(inv, pol).Decisions {
+		p.Packages = append(p.Packages, runplan.Package{
+			Path:        d.Package.Path,
+			Name:        d.Package.Name,
+			Version:     d.Package.Version,
+			Integrity:   d.Package.Integrity,
+			Optional:    d.Package.Optional,
+			DeniedByNPM: d.Status == decide.DeniedByNPM,
+			Status:      string(d.Status),
+			Permissions: runplan.Permissions{
+				Network:      d.Permissions.Network,
+				BuildTools:   d.Permissions.BuildTools,
+				Env:          d.Permissions.Env,
+				ExecOwnFiles: d.Permissions.ExecOwnFiles,
+			},
+		})
+	}
+	return p
 }
 
 // RebuildCommand runs every dependency's install scripts through guardpm's

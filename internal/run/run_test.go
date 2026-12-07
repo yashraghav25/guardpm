@@ -1,12 +1,15 @@
 package run
 
 import (
+	"crypto/sha512"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +17,8 @@ import (
 	"time"
 
 	"github.com/yashraghav25/guardpm/internal/doctor"
+	"github.com/yashraghav25/guardpm/internal/policy"
+	"github.com/yashraghav25/guardpm/internal/runplan"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
 
@@ -111,6 +116,7 @@ func (f *fakeEnv) env() Env {
 		Self:        "/usr/local/bin/guardpm",
 		NodeDir:     "/usr/local/bin",
 		NodeHeaders: true,
+		Hardening:   true,
 		TempDir:     f.tempDir,
 		Outer: func(o sandbox.Outer, stdout, stderr io.Writer) (sandbox.Result, error) {
 			f.outers = append(f.outers, o)
@@ -175,7 +181,7 @@ func scripted(f *fakeEnv, rootScripts map[string]string) {
 		map[string]any{"name": "app", "scripts": rootScripts},
 		map[string]map[string]any{
 			"node_modules/plain":   {"version": "1.0.0"},
-			"node_modules/esbuild": {"version": "0.25.0", "hasInstallScript": true},
+			"node_modules/esbuild": {"version": "0.25.0", "integrity": "sha512-esbuild", "hasInstallScript": true},
 			"node_modules/addon":   {"version": "1.0.0"},
 		},
 		map[string]map[string]any{
@@ -240,13 +246,95 @@ func TestFetchThenRebuildInTheOuterSandbox(t *testing.T) {
 	for _, s := range []string{
 		"fetched 3 packages; no package code ran.",
 		"running the install scripts of 2 packages with `npm rebuild --script-shell=" + sandbox.ShimPath + " --dangerously-allow-all-scripts`",
-		"inside guardpm's outer sandbox (no home folder, no network, no secrets)",
-		"Install scripts ran for 2 packages, inside guardpm's outer sandbox.",
+		"inside guardpm's outer sandbox (no home folder, no network, no secrets), each package in its own inner sandbox",
+		"Install scripts ran for 2 packages, each in its own sandbox",
 		"Done.",
 	} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output doesn't contain %q:\n%s", s, out)
 		}
+	}
+
+	// The run plan the shim works from (M13): written into the run folder
+	// before the sandbox started, and mounted read-only (sandbox tests).
+	if ob.PlanFile != filepath.Join(ob.RunDir, runplan.FileName) {
+		t.Errorf("plan file = %q", ob.PlanFile)
+	}
+	plan := seenPlan(t, f)
+	if plan.ProjectDir != "/home/dev/app" || plan.NodeDir != "/usr/local/bin" || !plan.Hardening || plan.ScriptTimeoutSeconds != 600 {
+		t.Errorf("plan = %+v", plan)
+	}
+	wantPkgs := []runplan.Package{
+		{Path: "node_modules/addon", Name: "addon", Version: "1.0.0", Status: "new", Permissions: runplan.Permissions{}},
+		{Path: "node_modules/esbuild", Name: "esbuild", Version: "0.25.0", Integrity: "sha512-esbuild", Status: "new", Permissions: runplan.Permissions{}},
+	}
+	if !reflect.DeepEqual(plan.Packages, wantPkgs) {
+		t.Errorf("plan packages:\n got %+v\nwant %+v", plan.Packages, wantPkgs)
+	}
+}
+
+func seenPlan(t *testing.T, f *fakeEnv) *runplan.Plan {
+	t.Helper()
+	var plan runplan.Plan
+	if err := json.Unmarshal(f.runDirSeen[runplan.FileName], &plan); err != nil {
+		t.Fatalf("the run folder had no readable plan while the sandbox ran: %v", err)
+	}
+	return &plan
+}
+
+// The plan carries decide's verdict: approved packages with their grants,
+// npm-denied ones marked so the shim skips them, unknown ones new (D5, D16).
+func TestPlanCarriesThePolicysVerdicts(t *testing.T) {
+	// The policy accepts only well-formed hashes.
+	integrity := func(s string) string {
+		sum := sha512.Sum512([]byte(s))
+		return "sha512-" + base64.StdEncoding.EncodeToString(sum[:])
+	}
+	f := newFake()
+	f.lock(map[string]any{"name": "app", "allowScripts": map[string]any{"core-js": false}},
+		map[string]map[string]any{
+			"node_modules/esbuild": {"version": "0.25.0", "integrity": integrity("esbuild"), "hasInstallScript": true},
+			"node_modules/core-js": {"version": "3.0.0", "integrity": integrity("core-js"), "hasInstallScript": true},
+			"node_modules/sharp":   {"version": "0.33.0", "integrity": integrity("sharp, re-published"), "hasInstallScript": true, "optional": true},
+		},
+		map[string]map[string]any{
+			"node_modules/esbuild": {"name": "esbuild", "version": "0.25.0", "scripts": map[string]string{"postinstall": "node install.js"}},
+			"node_modules/core-js": {"name": "core-js", "version": "3.0.0", "scripts": map[string]string{"postinstall": "node postinstall"}},
+			"node_modules/sharp":   {"name": "sharp", "version": "0.33.0", "scripts": map[string]string{"install": "node install"}},
+		})
+	pol := policy.New()
+	pol.Packages["esbuild"] = &policy.Entry{
+		Pins:        []policy.Pin{{Version: "0.25.0", Integrity: integrity("esbuild")}},
+		Permissions: policy.Permissions{Network: []string{"registry.npmjs.org"}},
+	}
+	pol.Packages["sharp"] = &policy.Entry{
+		Pins:        []policy.Pin{{Version: "0.33.0", Integrity: integrity("sharp")}},
+		Permissions: policy.Permissions{BuildTools: true},
+	}
+	data, err := policy.Marshal(pol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.before[policy.FileName] = &fstest.MapFile{Data: data}
+	f.after[policy.FileName] = &fstest.MapFile{Data: data}
+
+	if o, _, errOut := f.run(t); o != OK {
+		t.Fatalf("outcome %v; stderr: %s", o, errOut)
+	}
+	got := map[string]runplan.Package{}
+	for _, p := range seenPlan(t, f).Packages {
+		got[p.Name] = p
+	}
+	if p := got["esbuild"]; p.Status != "approved" || !slices.Equal(p.Permissions.Network, []string{"registry.npmjs.org"}) {
+		t.Errorf("esbuild = %+v, want approved with its network grant", p)
+	}
+	if p := got["core-js"]; p.Status != "denied-by-npm-policy" || !p.DeniedByNPM {
+		t.Errorf("core-js = %+v, want denied by npm", p)
+	}
+	// A changed package runs under its previous version's grants, never more
+	// (spec D5).
+	if p := got["sharp"]; p.Status != "changed" || !p.Permissions.BuildTools || !p.Optional {
+		t.Errorf("sharp = %+v, want changed and optional, with the old version's buildTools", p)
 	}
 }
 
@@ -335,6 +423,10 @@ func TestRefusalsChangeNothing(t *testing.T) {
 				Cause: "AppArmor restriction", Fix: "sudo guardpm setup",
 			}}}
 		}, "sudo guardpm setup"},
+		{"invalid policy", func(f *fakeEnv) {
+			f.lock(map[string]any{"name": "app"}, nil, nil)
+			f.before[policy.FileName] = &fstest.MapFile{Data: []byte(`{"packages": {"esbuild": {"pins": "nope"}}}`)}
+		}, policy.FileName},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

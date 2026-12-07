@@ -10,6 +10,7 @@ func outerBase() Outer {
 	return Outer{
 		ProjectDir: "/home/dev/app",
 		RunDir:     "/tmp/guardpm-run-123",
+		PlanFile:   "/tmp/guardpm-run-123/plan.json",
 		NodeDir:    "/usr/local/bin",
 		Self:       "/home/dev/go/bin/guardpm",
 		Env:        map[string]string{"npm_config_cache": "/tmp/guardpm-run-123/npm-cache"},
@@ -47,6 +48,7 @@ func TestOuterMountListIsExactlyTheSpec(t *testing.T) {
 		{"--ro-bind", "/tmp/guardpm-run-123/passwd", "/etc/passwd"},
 		{"--ro-bind", "/tmp/guardpm-run-123/group", "/etc/group"},
 		{"--bind", "/tmp/guardpm-run-123", "/tmp/guardpm-run-123"},
+		{"--ro-bind", "/tmp/guardpm-run-123/plan.json", "/tmp/guardpm-run-123/plan.json"},
 		{"--ro-bind", "/home/dev/app/package.json", "/home/dev/app/package.json"},
 		{"--ro-bind", "/home/dev/app/package-lock.json", "/home/dev/app/package-lock.json"},
 		{"--ro-bind-try", "/home/dev/app/npm-shrinkwrap.json", "/home/dev/app/npm-shrinkwrap.json"},
@@ -67,6 +69,17 @@ func TestOuterWritableAreOnlyNodeModulesAndTheRunFolder(t *testing.T) {
 	}
 	if !slices.Equal(writable, []string{"/tmp/guardpm-run-123", "/home/dev/app/node_modules"}) {
 		t.Errorf("writable = %v", writable)
+	}
+}
+
+// M13: the plan the shim trusts is read-only, although it lives in the
+// writable run folder. bwrap applies mounts in order, so the read-only one
+// must come after the run folder's.
+func TestOuterPlanIsReadOnly(t *testing.T) {
+	ms := mounts(outerArgs(t, outerBase()))
+	plan := index(ms, "--ro-bind", "/tmp/guardpm-run-123/plan.json")
+	if plan < 0 || plan < index(ms, "--bind", "/tmp/guardpm-run-123") {
+		t.Errorf("the plan isn't mounted read-only over the run folder: %v", ms)
 	}
 }
 
@@ -114,6 +127,7 @@ func TestOuterEnvironment(t *testing.T) {
 		"TMPDIR":           "/tmp",
 		"LANG":             "C.UTF-8",
 		ProjectEnv:         "/home/dev/app",
+		PlanEnv:            "/tmp/guardpm-run-123/plan.json",
 		"npm_config_cache": "/tmp/guardpm-run-123/npm-cache",
 	}
 	if len(env) != len(want) {
@@ -137,6 +151,11 @@ func TestOuterInvalidSpecs(t *testing.T) {
 		"relative project":              func(o *Outer) { o.ProjectDir = "app" },
 		"no command":                    func(o *Outer) { o.Command = nil },
 		"override the project variable": func(o *Outer) { o.Env = map[string]string{ProjectEnv: "/elsewhere"} },
+		"override the plan variable":    func(o *Outer) { o.Env = map[string]string{PlanEnv: "/tmp/forged.json"} },
+		"no plan":                       func(o *Outer) { o.PlanFile = "" },
+		"plan outside the run folder":   func(o *Outer) { o.PlanFile = "/home/dev/app/plan.json" },
+		"plan is the run folder":        func(o *Outer) { o.PlanFile = o.RunDir },
+		"plan sneaks out with ..":       func(o *Outer) { o.PlanFile = "/tmp/guardpm-run-123/../plan.json" },
 		"override HOME":                 func(o *Outer) { o.Env = map[string]string{"HOME": "/home/dev"} },
 	}
 	for name, mutate := range tests {

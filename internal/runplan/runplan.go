@@ -1,0 +1,89 @@
+// Package runplan is the hand-off from guardpm on the host to the shim inside
+// the outer sandbox (spec D3 phase 3, D7; milestone M13).
+//
+// Before the outer sandbox starts, guardpm writes plan.json into its run
+// folder: every scripted package with its identity, status and permissions.
+// The outer sandbox mounts that one file read-only, so nothing running
+// inside can change what the shim checks against. The outer sandbox tells
+// the shim where it is (sandbox.PlanEnv).
+package runplan
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// FileName is the plan's name inside the run folder.
+const FileName = "plan.json"
+
+// Plan is everything the shim needs to start one package's inner sandbox.
+type Plan struct {
+	ProjectDir string `json:"projectDir"` // absolute, same inside the outer sandbox
+	NodeDir    string `json:"nodeDir"`    // folder holding node
+	// Hardening: bubblewrap supports --disable-userns (spec D18, U2).
+	Hardening bool `json:"hardening"`
+	// ScriptTimeoutSeconds bounds each package's scripts (spec D7).
+	ScriptTimeoutSeconds int       `json:"scriptTimeoutSeconds"`
+	Packages             []Package `json:"packages"`
+}
+
+// Package is one scripted package, as the lockfile and policy describe it.
+type Package struct {
+	Path      string `json:"path"` // install path, e.g. "node_modules/a/node_modules/b"
+	Name      string `json:"name"`
+	Version   string `json:"version"`
+	Integrity string `json:"integrity"`
+	Optional  bool   `json:"optional"`
+	// DeniedByNPM: the project's allowScripts denies it (spec D16).
+	DeniedByNPM bool `json:"deniedByNpm"`
+	// Status is decide's verdict: approved, changed, new.
+	Status      string      `json:"status"`
+	Permissions Permissions `json:"permissions"`
+}
+
+// Permissions it runs with. Enforced by later milestones (M17 Landlock and
+// buildTools, M19 network, M20 env); until then every package is deny-all.
+type Permissions struct {
+	Network      []string `json:"network"`
+	BuildTools   bool     `json:"buildTools"`
+	Env          []string `json:"env"`
+	ExecOwnFiles bool     `json:"execOwnFiles"`
+}
+
+// Lookup finds the package installed at path (relative to the project).
+func (p *Plan) Lookup(path string) (Package, bool) {
+	for _, pkg := range p.Packages {
+		if pkg.Path == path {
+			return pkg, true
+		}
+	}
+	return Package{}, false
+}
+
+// Write saves the plan into runDir, owner-only.
+func Write(runDir string, p *Plan) (string, error) {
+	data, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(runDir, FileName)
+	return path, os.WriteFile(path, append(data, '\n'), 0o600)
+}
+
+// Read loads a plan written by Write.
+func Read(path string) (*Plan, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var p Plan
+	if err := json.Unmarshal(data, &p); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if p.ProjectDir == "" || p.NodeDir == "" {
+		return nil, fmt.Errorf("%s: incomplete plan", path)
+	}
+	return &p, nil
+}

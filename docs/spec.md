@@ -278,7 +278,7 @@ The shim starts the inner sandbox. It's a nested bwrap, followed by guardpm's in
 | Access | Paths |
 |---|---|
 | Read-only | System libraries and binaries (`/usr`, `/lib*`, `/bin`), CA certificates, the `node` binary, the **rest of `node_modules`** (so the script can load its own dependencies) |
-| Read-write | **Its own package folder only**, and a private, empty `/tmp` |
+| Read-write | **Its own package folder only**, and a private, empty `/tmp`. The packages nested in its own `node_modules` stay read-only, because they're other packages with their own sandboxes (found in M13). |
 | Fake `HOME` | This package's own decoy home (D10) |
 | Never visible | Real home, `/mnt`, project source and `.env` files, other packages' decoy homes, guardpm's run log |
 
@@ -312,7 +312,7 @@ Known limitation: the outer socket's union allowlist means any process inside th
 ### D9. Environment variables
 
 Every inner sandbox starts from an **empty environment** (`--clearenv`). It then gets only:
-- `PATH`, set to the allowed tool locations
+- `PATH`: the one npm builds for the script, which puts the `node_modules/.bin` folders and npm's `node-gyp` launcher in front of the outer sandbox's PATH. npm's implicit `node-gyp rebuild` needs it (found in M13). Only absolute entries are accepted, so an empty entry can't mean "the current folder". Which programs may actually run is enforced by Landlock (D7), not by PATH.
 - npm's own `npm_*` lifecycle variables, as passed to the shim
 - `HOME` (the decoy home), `TMPDIR=/tmp`, `LANG`/`LC_ALL`
 - the proxy variables (D8)

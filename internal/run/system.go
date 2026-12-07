@@ -13,8 +13,8 @@ import (
 	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
 
-// outerTimeout bounds the whole `npm rebuild`. Each script also gets its own
-// limit once scripts run in their own sandboxes (spec D7, M13/M25).
+// outerTimeout bounds the whole `npm rebuild`. Each script also has its own
+// limit, enforced by the shim (spec D7; --script-timeout arrives in M25).
 const outerTimeout = 2 * time.Hour
 
 // System wires a run to the real machine, for the project in dir.
@@ -27,6 +27,13 @@ func System(dir string) Env {
 		Environ:    os.Environ(),
 		ProjectDir: dir,
 		Outer:      runOuter,
+	}
+	// doctor has already checked bwrap; with an old one the inner sandboxes
+	// run without --disable-userns and doctor says so (spec D18, U2).
+	if bwrap, err := exec.LookPath("bwrap"); err == nil {
+		if v, err := sandbox.BwrapVersion(bwrap); err == nil {
+			e.Hardening = v.AtLeast(sandbox.MinHardening)
+		}
 	}
 	if self, err := os.Executable(); err == nil {
 		if real, err := filepath.EvalSymlinks(self); err == nil {

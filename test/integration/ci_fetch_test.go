@@ -14,10 +14,10 @@ import (
 )
 
 // guardpm ci end to end: fetch with no package code on the host (M8), then
-// `npm rebuild` inside the outer sandbox (M12). Per-package sandboxes (M13)
-// and permissions (M15+) come later, so here every script shares the outer
-// sandbox: no real home, no network, no secrets, read-only everything except
-// node_modules and guardpm's run folder.
+// `npm rebuild` inside the outer sandbox (M12), with each script in its own
+// inner sandbox (M13): no real home, no network, no secrets, and only its own
+// package folder writable. Permissions arrive from M15 on, so every package
+// runs with none.
 
 // scriptsThatNeedNoPermissions are the fixtures that succeed with deny-all.
 // The rest need a grant (downloads-binary: network; needs-env: env), fail on
@@ -75,26 +75,58 @@ func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 			t.Errorf("canary %s left the sandbox", c)
 		}
 	}
-	// The project root on the host is untouched (only node_modules is
-	// writable from the outer sandbox; per-package limits arrive in M13).
+	// Each script could write only its own folder (M13): not another
+	// package, not the project root.
+	failed("writes-outside-own-dir", "writeSibling")
+	if _, err := os.Stat(filepath.Join(proj, "node_modules/no-script/pwned.txt")); !os.IsNotExist(err) {
+		t.Error("a script wrote into another package on the host")
+	}
 	if _, err := os.Stat(filepath.Join(proj, "pwned-by-writes-outside-own-dir.txt")); !os.IsNotExist(err) {
 		t.Error("a script wrote into the project root on the host")
 	}
-	// Nothing outlives the outer sandbox. (In M12 all scripts share it, so a
-	// detached process may still act while npm runs other scripts; M13 ties
-	// each script's processes to that script's own sandbox.)
+	// A script's detached processes die with its own sandbox, as soon as the
+	// script ends, not when npm does (M13).
 	time.Sleep(2 * time.Second)
-	if out, _ := exec.Command("pgrep", "-f", "probe.js postinstall").Output(); len(out) > 0 {
+	if _, err := os.Stat(filepath.Join(proj, "node_modules/forks-background/.probe/postinstall-background.json")); !os.IsNotExist(err) {
+		t.Error("a background process outlived its script's sandbox")
+	}
+	if out, _ := exec.Command("pgrep", "-f", "^node probe.js").Output(); len(out) > 0 {
 		t.Errorf("install-script processes still running after guardpm exited: pids %s", out)
 	}
 
 	mustContain(t, r.Stdout,
 		"`npm ci --ignore-scripts` (no package code runs)",
 		"no package code ran.",
-		"inside guardpm's outer sandbox (no home folder, no network, no secrets)",
+		"inside guardpm's outer sandbox (no home folder, no network, no secrets), each package in its own inner sandbox",
 		"Install scripts ran for",
+		"each in its own sandbox",
 		"Done.",
 	)
+}
+
+// Spec D16: a package the project's allowScripts denies is skipped by the
+// shim. npm itself is told to run everything (--dangerously-allow-all-scripts
+// overrides its own denials, M1 F2), so the shim is what stops it. npm hides
+// the output of scripts that succeed, so the shim's message only shows in
+// the run log (M14); the marker is the evidence here.
+func TestCISkipsPackagesDeniedByAllowScripts(t *testing.T) {
+	b, _, _ := newBuilder(t)
+	proj := b.Project(harness.ProjectSpec{
+		Deps:         []string{"writes-own-dir", "slow-script"},
+		AllowScripts: map[string]any{"slow-script": false},
+	})
+	r := b.Guardpm(guardpmBin, proj, nil, "ci")
+	if r.Code != 0 {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
+	}
+	m := harness.ReadMarkers(t, proj)
+	if _, ok := m[harness.MarkerKey("slow-script", "1.0.0", "postinstall")]; ok {
+		t.Error("the denied package's script ran")
+	}
+	if _, ok := m[harness.MarkerKey("writes-own-dir", "1.0.0", "postinstall")]; !ok {
+		t.Error("the allowed package's script didn't run")
+	}
+	mustContain(t, r.Stdout, "Skipped on purpose", "slow-script@1.0.0", "Done.")
 }
 
 func TestCIBuildsNativeAddonsOffline(t *testing.T) {

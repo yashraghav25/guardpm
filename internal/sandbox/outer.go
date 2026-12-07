@@ -19,6 +19,9 @@ const ShimName = "guardpm-shim"
 // recognise (and defer) the project's own scripts (spec D7, M1 S1).
 const ProjectEnv = "GUARDPM_PROJECT"
 
+// PlanEnv tells the shim where the run plan is (package runplan, M13).
+const PlanEnv = "GUARDPM_PLAN"
+
 // Outer describes the sandbox `npm rebuild` runs in (spec D6). Its paths
 // inside are the same as on the host, so npm's working directories match.
 type Outer struct {
@@ -29,6 +32,10 @@ type Outer struct {
 	// npm's config, cache and fake HOME, the passwd/group files, and later
 	// the run log, sockets and decoy homes. Mounted read-write.
 	RunDir string
+	// PlanFile is the run plan inside RunDir (package runplan): what the shim
+	// identifies packages against. It's mounted read-only on top of the
+	// writable run folder, so nothing inside can change it.
+	PlanFile string
 	// NodeDir is the folder holding the node binary (npm lives beside it).
 	NodeDir string
 	// Self is the host path of the guardpm binary.
@@ -58,6 +65,7 @@ func (o Outer) Args() ([]string, error) {
 		"--ro-bind", filepath.Join(o.RunDir, "passwd"), "/etc/passwd",
 		"--ro-bind", filepath.Join(o.RunDir, "group"), "/etc/group",
 		"--bind", o.RunDir, o.RunDir,
+		"--ro-bind", o.PlanFile, o.PlanFile, // after the run folder, so it wins
 		// From the project, only what npm rebuild needs. Not .npmrc (it could
 		// change npm's behaviour), not source, not .env.
 		"--ro-bind", p("package.json"), p("package.json"),
@@ -83,6 +91,7 @@ func (o Outer) environment() [][2]string {
 		"TMPDIR":   "/tmp",
 		"LANG":     "C.UTF-8",
 		ProjectEnv: o.ProjectDir,
+		PlanEnv:    o.PlanFile,
 	}
 	for k, v := range o.Env {
 		env[k] = v
@@ -101,7 +110,7 @@ func (o Outer) environment() [][2]string {
 
 func (o Outer) validate() error {
 	for name, p := range map[string]string{
-		"ProjectDir": o.ProjectDir, "RunDir": o.RunDir, "NodeDir": o.NodeDir, "Self": o.Self,
+		"ProjectDir": o.ProjectDir, "RunDir": o.RunDir, "PlanFile": o.PlanFile, "NodeDir": o.NodeDir, "Self": o.Self,
 	} {
 		if p == "" || !filepath.IsAbs(p) || filepath.Clean(p) != p {
 			return fmt.Errorf("sandbox: %s must be a clean absolute path, got %q", name, p)
@@ -110,6 +119,9 @@ func (o Outer) validate() error {
 	if o.ProjectDir == "/" || under(o.RunDir, o.ProjectDir) || under(o.ProjectDir, o.RunDir) {
 		return fmt.Errorf("sandbox: the run folder %q and the project %q must be separate", o.RunDir, o.ProjectDir)
 	}
+	if !under(o.PlanFile, o.RunDir) || o.PlanFile == o.RunDir {
+		return fmt.Errorf("sandbox: the plan %q must be a file inside the run folder %q", o.PlanFile, o.RunDir)
+	}
 	if len(o.Command) == 0 {
 		return errors.New("sandbox: no command")
 	}
@@ -117,7 +129,7 @@ func (o Outer) validate() error {
 		if !envName.MatchString(k) {
 			return fmt.Errorf("sandbox: invalid environment variable name %q", k)
 		}
-		for _, reserved := range append(sandboxVars, ProjectEnv) {
+		for _, reserved := range append(sandboxVars, ProjectEnv, PlanEnv) {
 			if k == reserved {
 				return fmt.Errorf("sandbox: %s is set by the sandbox itself", k)
 			}

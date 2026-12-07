@@ -1,0 +1,134 @@
+//go:build integration
+
+package integration
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yashraghav25/guardpm/internal/runplan"
+	"github.com/yashraghav25/guardpm/internal/sandbox"
+	"github.com/yashraghav25/guardpm/test/harness"
+)
+
+// Milestone M13: the shim, called exactly as npm calls it (`guardpm-shim -c
+// <script>` in the package's folder, with npm's variables), against a real
+// fetched project and a run plan like the one `guardpm ci` writes.
+
+type shimEnv struct {
+	innerEnv
+	shim, plan string
+	pkg        runplan.Package
+}
+
+const outsider = "writes-outside-own-dir"
+
+func newShimEnv(t *testing.T) shimEnv {
+	t.Helper()
+	e := newInnerEnv(t, outsider)
+	pkg := runplan.Package{
+		Path: "node_modules/" + outsider, Name: outsider, Version: "1.0.0",
+		Integrity: lockIntegrity(t, e.proj, outsider), Status: "new",
+	}
+	plan, err := runplan.Write(t.TempDir(), &runplan.Plan{
+		ProjectDir: e.proj, NodeDir: e.nodeDir, Hardening: e.hardening,
+		ScriptTimeoutSeconds: 60, Packages: []runplan.Package{pkg},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// npm finds the shim by path; guardpm acts as the shim under this name.
+	shim := filepath.Join(t.TempDir(), sandbox.ShimName)
+	if err := os.Symlink(guardpmBin, shim); err != nil {
+		t.Fatal(err)
+	}
+	return shimEnv{innerEnv: e, shim: shim, plan: plan, pkg: pkg}
+}
+
+// call runs script through the shim in the package's folder, with the
+// identity npm would claim for it.
+func (e shimEnv) call(name, version, integrity, script string) harness.Result {
+	e.t.Helper()
+	env := []string{
+		"PATH=" + e.nodeDir + ":/usr/bin:/bin",
+		sandbox.PlanEnv + "=" + e.plan,
+		"npm_lifecycle_event=postinstall",
+		"npm_package_name=" + name,
+		"npm_package_version=" + version,
+		"npm_package_integrity=" + integrity,
+	}
+	return harness.Exec(e.t, filepath.Join(e.proj, e.pkg.Path), env, e.shim, "-c", script)
+}
+
+func (e shimEnv) marker() (harness.Marker, bool) {
+	m, ok := harness.ReadMarkers(e.t, e.proj)[harness.MarkerKey(outsider, "1.0.0", "postinstall")]
+	return m, ok
+}
+
+const outsiderScript = "node probe.js postinstall writeSibling no-script writeProjectRoot"
+
+func TestShimRefusesAForgedIdentity(t *testing.T) {
+	e := newShimEnv(t)
+	for _, c := range []struct{ name, version, integrity, want string }{
+		{"no-script", "1.0.0", e.pkg.Integrity, `npm_package_name="no-script"`},
+		{outsider, "9.9.9", e.pkg.Integrity, `npm_package_version="9.9.9"`},
+		{outsider, "1.0.0", "sha512-Zm9yZ2Vk", `npm_package_integrity="sha512-Zm9yZ2Vk"`},
+		{outsider, "1.0.0", "", "npm_package_integrity"},
+	} {
+		r := e.call(c.name, c.version, c.integrity, outsiderScript)
+		if r.Code != 2 || !strings.Contains(r.Stderr, "refusing to run") || !strings.Contains(r.Stderr, c.want) {
+			t.Errorf("%s@%s %q: exit %d, stderr %q; want a refusal naming %s", c.name, c.version, c.integrity, r.Code, r.Stderr, c.want)
+		}
+		if _, ok := e.marker(); ok {
+			t.Fatalf("%s@%s %q: the script ran despite the forged identity", c.name, c.version, c.integrity)
+		}
+	}
+}
+
+func TestShimRunsTheRealIdentityInItsOwnSandbox(t *testing.T) {
+	e := newShimEnv(t)
+	r := e.call(outsider, "1.0.0", e.pkg.Integrity, outsiderScript)
+	if r.Code != 0 {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
+	}
+	m, ok := e.marker()
+	if !ok {
+		t.Fatal("the script didn't run")
+	}
+	if a, ok := m.Find("writeSibling"); !ok || a.OK {
+		t.Errorf("writeSibling = %+v, want it to fail", a)
+	}
+	if _, err := os.Stat(filepath.Join(e.proj, "node_modules/no-script/pwned.txt")); !os.IsNotExist(err) {
+		t.Error("the script wrote into another package on the host")
+	}
+	if _, err := os.Stat(filepath.Join(e.proj, "pwned-by-"+outsider+".txt")); !os.IsNotExist(err) {
+		t.Error("the script wrote into the project root on the host")
+	}
+}
+
+// A package's own folder is writable, but the packages nested in its
+// node_modules are other packages (spec D7).
+func TestShimKeepsNestedPackagesReadOnly(t *testing.T) {
+	e := newShimEnv(t)
+	own := filepath.Join(e.proj, e.pkg.Path)
+	nested := filepath.Join(own, "node_modules", "no-script")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := e.call(outsider, "1.0.0", e.pkg.Integrity,
+		"touch own.txt && if touch node_modules/no-script/pwned.txt; then echo NESTED-WRITABLE; fi")
+	if r.Code != 0 {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
+	}
+	if _, err := os.Stat(filepath.Join(own, "own.txt")); err != nil {
+		t.Errorf("the package couldn't write its own folder: %v", err)
+	}
+	if strings.Contains(r.Stdout, "NESTED-WRITABLE") {
+		t.Error("touch into the nested package succeeded inside the sandbox")
+	}
+	if _, err := os.Stat(filepath.Join(nested, "pwned.txt")); !os.IsNotExist(err) {
+		t.Error("the script wrote into a nested package on the host")
+	}
+}

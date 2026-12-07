@@ -27,7 +27,8 @@ type Inner struct {
 	// mounted read-only, so a script can load its dependencies.
 	NodeModules string
 	// PackageDir is the package's own folder (absolute, inside NodeModules):
-	// the only folder the script can write besides its private /tmp.
+	// the only folder the script can write besides its private /tmp. The
+	// packages nested in its own node_modules stay read-only.
 	PackageDir string
 	// NodeDir is the folder holding the node binary. It goes first on PATH,
 	// and its installation is mounted read-only if it lives outside /usr.
@@ -37,6 +38,12 @@ type Inner struct {
 	// Env adds variables to the clean environment (spec D9). It can't
 	// override the ones the sandbox sets itself.
 	Env map[string]string
+	// Path replaces the default PATH: npm builds one for every script, with
+	// the node_modules/.bin folders and its node-gyp launcher first (found in
+	// M13: npm's implicit `node-gyp rebuild` needs it). Absolute entries
+	// only, so an empty entry can't mean "the current folder". Which
+	// programs may actually run is Landlock's job (M17).
+	Path string
 	// Hardening adds --disable-userns (bubblewrap 0.8.0+, spec D18 U2).
 	Hardening bool
 	// Command is what runs inside, in PackageDir.
@@ -65,10 +72,15 @@ func (in Inner) Args() ([]string, error) {
 	}
 	a = append(a, lifetimeFlags...)
 	a = append(a, systemView(in.NodeDir)...)
+	nested := filepath.Join(in.PackageDir, "node_modules")
 	a = append(a,
 		"--ro-bind", in.Self, InsideSelf,
 		"--ro-bind", in.NodeModules, in.NodeModules,
-		"--bind", in.PackageDir, in.PackageDir, // the ONLY writable host folder
+		"--bind", in.PackageDir, in.PackageDir, // the ONLY writable host folder...
+		// ...except the packages nested inside it: they're other packages,
+		// each run in its own sandbox (spec D7). A mount point can't be
+		// renamed or removed, so the script can't swap it out either.
+		"--ro-bind-try", nested, nested,
 		"--dir", InsideHome,
 		"--remount-ro", "/", // everything else in the sandbox's own root is read-only too
 	)
@@ -85,6 +97,9 @@ func (in Inner) environment() [][2]string {
 		"HOME":   InsideHome,
 		"TMPDIR": "/tmp",
 		"LANG":   "C.UTF-8",
+	}
+	if in.Path != "" {
+		env["PATH"] = in.Path
 	}
 	for k, v := range in.Env {
 		env[k] = v
@@ -117,6 +132,13 @@ func (in Inner) validate() error {
 	}
 	if len(in.Command) == 0 {
 		return errors.New("sandbox: no command")
+	}
+	if in.Path != "" {
+		for _, dir := range strings.Split(in.Path, ":") {
+			if !filepath.IsAbs(dir) {
+				return fmt.Errorf("sandbox: PATH entry %q isn't an absolute path", dir)
+			}
+		}
 	}
 	for k := range in.Env {
 		if !envName.MatchString(k) {

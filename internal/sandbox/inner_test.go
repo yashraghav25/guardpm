@@ -73,6 +73,7 @@ func TestMountListIsExactlyTheSpec(t *testing.T) {
 		{"--ro-bind", "/home/dev/go/bin/guardpm", InsideSelf},
 		{"--ro-bind", "/home/dev/app/node_modules", "/home/dev/app/node_modules"},
 		{"--bind", "/home/dev/app/node_modules/esbuild", "/home/dev/app/node_modules/esbuild"},
+		{"--ro-bind-try", "/home/dev/app/node_modules/esbuild/node_modules", "/home/dev/app/node_modules/esbuild/node_modules"},
 		{"--dir", "", InsideHome},
 		{"--remount-ro", "", "/"},
 	}
@@ -97,6 +98,11 @@ func TestOnlyThePackageFolderIsWritable(t *testing.T) {
 	// read-only after everything is mounted.
 	if index(ms, "--bind", "/home/dev/app/node_modules/esbuild") < index(ms, "--ro-bind", "/home/dev/app/node_modules") {
 		t.Error("the package folder is bound before node_modules, so node_modules' read-only mount would hide it")
+	}
+	// Its nested packages are other packages: read-only, mounted after (on
+	// top of) the writable package folder (M13).
+	if index(ms, "--ro-bind-try", "/home/dev/app/node_modules/esbuild/node_modules") < index(ms, "--bind", "/home/dev/app/node_modules/esbuild") {
+		t.Error("the package's nested node_modules isn't read-only on top of its writable folder")
 	}
 	if index(ms, "--remount-ro", "/") != len(ms)-1 {
 		t.Error("--remount-ro / must be the last filesystem operation")
@@ -181,6 +187,17 @@ func TestEnvironmentIsCleanAndSorted(t *testing.T) {
 	}
 }
 
+// npm's PATH for the script, with its node_modules/.bin folders and
+// node-gyp launcher, replaces the default (M13).
+func TestNpmsPathReplacesTheDefault(t *testing.T) {
+	in := base()
+	in.Path = "/home/dev/app/node_modules/esbuild/node_modules/.bin:/home/dev/app/node_modules/.bin:/usr/local/lib/node_modules/npm/node_modules/@npmcli/run-script/lib/node-gyp-bin:/usr/local/bin:/usr/bin:/bin"
+	a := args(t, in)
+	if i := slices.Index(a, "PATH"); i < 1 || a[i-1] != "--setenv" || a[i+1] != in.Path {
+		t.Errorf("PATH isn't npm's: %v", a)
+	}
+}
+
 func TestNodeOutsideUsrIsMounted(t *testing.T) {
 	in := base()
 	in.NodeDir = "/opt/hostedtoolcache/node/26.14.0/x64/bin"
@@ -207,6 +224,9 @@ func TestInvalidSpecs(t *testing.T) {
 		"unclean path":                   func(in *Inner) { in.PackageDir = "/home/dev/app/node_modules/x/../../../.." },
 		"no command":                     func(in *Inner) { in.Command = nil },
 		"override PATH":                  func(in *Inner) { in.Env = map[string]string{"PATH": "/evil"} },
+		"relative PATH entry":            func(in *Inner) { in.Path = "/usr/bin:bin" },
+		"empty PATH entry (= cwd)":       func(in *Inner) { in.Path = "/usr/bin::/bin" },
+		"trailing empty PATH entry":      func(in *Inner) { in.Path = "/usr/bin:" },
 		"override HOME":                  func(in *Inner) { in.Env = map[string]string{"HOME": "/home/dev"} },
 		"bad variable name":              func(in *Inner) { in.Env = map[string]string{"A=B": "x"} },
 		"no guardpm binary":              func(in *Inner) { in.Self = "" },
