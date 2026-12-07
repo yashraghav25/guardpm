@@ -31,9 +31,9 @@ func bwrapArgs(extra []string, cmd ...string) []string {
 }
 
 const fixHint = `On Ubuntu 23.10+ (kernel.apparmor_restrict_unprivileged_userns=1) bwrap needs
-the guardpm-bwrap AppArmor profile (spec D18). Load it once with:
-  sudo install -m 0644 packaging/apparmor/guardpm-bwrap /etc/apparmor.d/guardpm-bwrap
-  sudo apparmor_parser -r /etc/apparmor.d/guardpm-bwrap`
+the guardpm-bwrap AppArmor profile (spec D18). Install it once with:
+  make build && sudo ./bin/guardpm setup
+For a full diagnosis, run: ./bin/guardpm doctor`
 
 func requireBwrap(t *testing.T) string {
 	t.Helper()

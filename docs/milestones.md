@@ -147,17 +147,19 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Review focus:** the package layout. It's hard to change later.
 **Provisional commit:** `feat: scaffold guardpm CLI with version command and CI`
 
-### M5 — `guardpm doctor`
+### M5 — `guardpm doctor` ✅
+
+**Status:** done 2026-12-07 (commit 6b11819). CI run 47847546742 is green. doctor reports all ✅ on ubuntu-24.04 (AppArmor restriction active, profile loaded, Landlock ABI 8) and ⚠️ only for inner hardening on ubuntu-22.04 (bubblewrap 0.6.1, U2).
 
 **Blocked by:** M4.
 **Delivers:** users can check whether their machine is supported.
 
-- [ ] Checks: Linux, kernel version, bwrap present and its version, unprivileged user namespaces, **nested** namespaces, AppArmor restriction state, Landlock ABI, node and npm found (and not under `/mnt`), **Node headers at `<node prefix>/include/node/node.h`** (spec D6, M1 S5), not running as root, current project not under `/mnt`
-- [ ] When namespace creation fails, report **which cause**: AppArmor restriction, a seccomp filter (the `Seccomp:` line in `/proc/self/status`), or running in a container. Each needs a different fix, and bwrap's error message is identical for all of them (M2 P4c, spec D12).
-- [ ] **Functional check first** (spec D18): start a minimal one-level and nested bwrap. If it fails while `kernel.apparmor_restrict_unprivileged_userns=1`, the fix shown is "run `sudo guardpm setup` once". Without root, doctor can't read the loaded AppArmor profiles, so it tests behaviour instead.
-- [ ] bubblewrap older than 0.8.0 gives a ⚠️ **warning**, not a failure: "inner-sandbox namespace hardening unavailable" (D18, U2)
-- [ ] Each check prints ✅, ⚠️ or ❌ and, when it fails, **how to fix it**. Exit code 0 when nothing failed (warnings allowed), 2 otherwise.
-- [ ] Integration test on WSL and CI (24.04 with the profile, and 22.04). Unit tests for message formatting, with checks faked, including the CI run-1 case "restriction on, no profile".
+- [x] Checks: Linux, kernel version, bwrap present and its version, unprivileged user namespaces, **nested** namespaces, AppArmor restriction state, Landlock ABI, node and npm found (and not under `/mnt`), **Node headers at `<node prefix>/include/node/node.h`** (spec D6, M1 S5), not running as root, current project not under `/mnt`
+- [x] When namespace creation fails, report **which cause**: AppArmor restriction, a seccomp filter (the `Seccomp:` line in `/proc/self/status`), or running in a container. Each needs a different fix, and bwrap's error message is identical for all of them (M2 P4c, spec D12).
+- [x] **Functional check first** (spec D18): start a minimal one-level and nested bwrap. If it fails while `kernel.apparmor_restrict_unprivileged_userns=1`, the fix shown is "run `sudo guardpm setup` once". Without root, doctor can't read the loaded AppArmor profiles, so it tests behaviour instead.
+- [x] bubblewrap older than 0.8.0 gives a ⚠️ **warning**, not a failure: "inner-sandbox namespace hardening unavailable" (D18, U2)
+- [x] Each check prints ✅, ⚠️ or ❌ and, when it fails, **how to fix it**. Exit code 0 when nothing failed (warnings allowed), 2 otherwise.
+- [x] Integration test on WSL and CI (24.04 with the profile, and 22.04). Unit tests for message formatting, with checks faked, including the CI run-1 case "restriction on, no profile".
 
 **Review focus:** the fix-it messages, which are the first thing new users read.
 **Provisional commit:** `feat(doctor): check sandbox prerequisites with fix-it hints`

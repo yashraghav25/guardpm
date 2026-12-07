@@ -1,13 +1,12 @@
-# Product CI (milestone M4).
+# Product CI (milestones M4, M5b).
 #
 #   unit         gofmt, go vet, go test -race on every push
 #   integration  the built binary + sandbox prerequisites on both Ubuntu
 #                runners guardpm supports in CI (spec D1, D18)
 #
 # Rules: actions pinned to commit SHAs; read-only token; sudo only for
-# apt-installing bubblewrap and, where the host restricts user namespaces,
-# loading the guardpm-bwrap AppArmor profile (spec D18). Milestone M5b
-# replaces that step with `sudo guardpm setup`.
+# apt-installing bubblewrap and for `guardpm setup` (spec D18), exactly as
+# guardpm's own users would.
 name: ci
 
 on:
@@ -29,7 +28,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: false # no third-party dependencies yet
+          cache: false # one small dependency (golang.org/x/sys); not worth a cache
 
       - name: gofmt, vet, unit tests
         run: make test
@@ -39,8 +38,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 24.04: AppArmor restricts user namespaces, so the profile is loaded.
-        # 22.04: bubblewrap 0.6.1, which exercises the U2 degrade path.
+        # 24.04: AppArmor restricts user namespaces, so setup installs the profile.
+        # 22.04: setup says "not needed"; bubblewrap 0.6.1 exercises the U2 path.
         os: [ubuntu-24.04, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -65,15 +64,34 @@ jobs:
           sudo apt-get install -y -qq bubblewrap
           bwrap --version
 
-      - name: Allow bwrap user namespaces where restricted (spec D18)
+      - name: Build guardpm
+        run: make build
+
+      # What the README tells users to run once (spec D18).
+      - name: sudo guardpm setup
+        run: sudo ./bin/guardpm setup
+
+      # Milestone M5b's end-to-end check of the only privileged code path:
+      # doctor passes with the profile, fails with the fix once it's removed,
+      # and passes again after reinstalling.
+      - name: Setup cycle (restricted host only)
+        if: matrix.os == 'ubuntu-24.04'
         run: |
-          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
-            sudo install -m 0644 packaging/apparmor/guardpm-bwrap /etc/apparmor.d/guardpm-bwrap
-            sudo apparmor_parser -r /etc/apparmor.d/guardpm-bwrap
-            echo "guardpm-bwrap profile loaded"
-          else
-            echo "this host does not restrict user namespaces; nothing to do"
+          set -x
+          ./bin/guardpm doctor
+          sudo ./bin/guardpm setup --uninstall
+          test ! -e /etc/apparmor.d/guardpm-bwrap
+          if ./bin/guardpm doctor > "$RUNNER_TEMP/doctor.txt"; then
+            cat "$RUNNER_TEMP/doctor.txt"
+            echo "::error::doctor passed without the profile"
+            exit 1
           fi
+          cat "$RUNNER_TEMP/doctor.txt"
+          grep -q "apparmor_restrict_unprivileged_userns=1" "$RUNNER_TEMP/doctor.txt"
+          grep -q "sudo guardpm setup" "$RUNNER_TEMP/doctor.txt"
+          sudo ./bin/guardpm setup
+          sudo ./bin/guardpm setup   # idempotent
+          ./bin/guardpm doctor
 
       - name: Integration tests
         run: make test-integration
