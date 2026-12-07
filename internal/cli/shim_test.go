@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yashraghav25/guardpm/internal/runlog"
 	"github.com/yashraghav25/guardpm/internal/runplan"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
@@ -24,9 +25,15 @@ func shimProject(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	plan, err := runplan.Write(t.TempDir(), &runplan.Plan{
+	runDir := t.TempDir()
+	runLog, err := runlog.Create(runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := runplan.Write(runDir, &runplan.Plan{
 		ProjectDir: project,
 		NodeDir:    "/usr/bin",
+		RunLog:     runLog,
 		Packages: []runplan.Package{
 			{Path: "node_modules/esbuild", Name: "esbuild", Version: "0.25.0", Integrity: "sha512-esbuild", Status: "new"},
 			{Path: "node_modules/core-js", Name: "core-js", Version: "3.0.0", Integrity: "sha512-corejs", DeniedByNPM: true, Status: "denied-by-npm-policy"},
@@ -38,6 +45,34 @@ func shimProject(t *testing.T) string {
 	t.Setenv(sandbox.PlanEnv, plan)
 	t.Setenv("npm_lifecycle_event", "postinstall")
 	return project
+}
+
+// shimLog is what the shim recorded in the run log of shimProject's plan.
+func shimLog(t *testing.T) []runlog.Entry {
+	t.Helper()
+	plan, err := runplan.Read(os.Getenv(sandbox.PlanEnv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := runlog.Read(plan.RunLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return entries
+}
+
+// onlyEntry checks that the log holds exactly one entry, with this
+// path, event and action.
+func onlyEntry(t *testing.T, path string, action runlog.Action) runlog.Entry {
+	t.Helper()
+	entries := shimLog(t)
+	if len(entries) != 1 || entries[0].Path != path || entries[0].Event != "postinstall" || entries[0].Action != action {
+		t.Fatalf("run log = %+v, want one %s postinstall entry for %q", entries, action, path)
+	}
+	if entries[0].Start.IsZero() {
+		t.Error("the entry has no start time")
+	}
+	return entries[0]
 }
 
 func setIdentity(t *testing.T, name, version, integrity string) {
@@ -92,6 +127,32 @@ func TestShimDefersTheProjectsOwnScripts(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(project, "should-not-exist")); !os.IsNotExist(err) {
 		t.Error("the deferred script ran")
 	}
+	onlyEntry(t, "", runlog.DeferredRoot)
+}
+
+// A call the shim can't record doesn't go ahead: the log must vouch for
+// every call (M14).
+func TestShimRefusesWhenItCantRecord(t *testing.T) {
+	project := shimProject(t)
+	plan, err := runplan.Read(os.Getenv(sandbox.PlanEnv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(plan.RunLog)
+	for _, c := range []struct{ dir, name, version, integrity string }{
+		{".", "", "", ""}, // the project's own script
+		{"node_modules/core-js", "core-js", "3.0.0", "sha512-corejs"}, // a denied package
+	} {
+		t.Chdir(filepath.Join(project, c.dir))
+		setIdentity(t, c.name, c.version, c.integrity)
+		code, _, stderr := run("__shim", "-c", "touch should-not-exist")
+		if code != ExitEnvUsage || !strings.Contains(stderr, "run log") {
+			t.Errorf("%s: code %d, stderr %q", c.dir, code, stderr)
+		}
+	}
+	if _, err := os.Stat(plan.RunLog); !os.IsNotExist(err) {
+		t.Error("the shim created a run log of its own")
+	}
 }
 
 func TestShimSkipsPackagesDeniedByAllowScripts(t *testing.T) {
@@ -104,6 +165,9 @@ func TestShimSkipsPackagesDeniedByAllowScripts(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(project, "node_modules/core-js/should-not-exist")); !os.IsNotExist(err) {
 		t.Error("the denied script ran")
+	}
+	if e := onlyEntry(t, "node_modules/core-js", runlog.DeniedByNPM); e.Name != "core-js" || e.Version != "3.0.0" {
+		t.Errorf("entry = %+v", e)
 	}
 }
 
@@ -126,6 +190,9 @@ func TestShimRefusesWhatItCantIdentify(t *testing.T) {
 			code, _, stderr := run("__shim", "-c", "touch should-not-exist")
 			if code != ExitEnvUsage || !strings.Contains(stderr, "refusing to run: "+tt.want) {
 				t.Errorf("code %d, stderr %q", code, stderr)
+			}
+			if e := onlyEntry(t, tt.dir, runlog.Refused); !strings.Contains(e.Reason, tt.want) {
+				t.Errorf("the refusal's reason isn't recorded: %+v", e)
 			}
 		})
 	}

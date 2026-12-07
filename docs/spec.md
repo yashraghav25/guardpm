@@ -346,6 +346,13 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 
 - The shim appends one line per invocation (package path, lifecycle event, action, start, exit code) to the run log, using atomic append-only writes. M1 observed npm running up to 10 scripts at once, in event phases (all `preinstall`, then all `install`, then all `postinstall`), with no ordering by dependency within a phase. guardpm keeps npm's default parallel mode and inherits that ordering unchanged.
 - After the outer sandbox has been torn down, guardpm checks that **every scripted package in the inventory has at least one shim entry**, and that **every shim entry matches an inventory item or the project root**. Root entries (`deferred-root`) and packages denied by npm policy are excluded from the expectation. Any mismatch fails the install with "script routing mismatch".
+- **Exact rules (M14).** These apply once `npm rebuild` has succeeded:
+  - Every expected package needs a `ran` entry for **each** install event its installed `package.json` lists. npm's implicit `node-gyp rebuild` counts as the `install` event.
+  - A package the lockfile flags as scripted but whose `package.json` lists no events needs at least one entry.
+  - An optional package npm didn't install (for example, one built for another OS) isn't expected. A missing package that isn't optional still is.
+  - Each entry must agree with what the shim should have done: no project script ran, no denied package ran, and nothing was refused.
+  - A log with no package expected to run, or a log that can't be read in full, never passes.
+  - The shim never creates the log. It writes only to the empty one guardpm prepared, which the read-only run plan names, and a call it can't record doesn't go ahead.
 - **What this guards against:** *accidental* routing failures, such as an npm change that stops using `script-shell` for some code path. It is **not** proof against an attacker. A script that bypassed the shim runs inside the outer sandbox and could write fake log lines. That case is limited by the outer sandbox's protections (D6, D8–D10), not by this check.
 
 ### D12. Commands, report and exit codes

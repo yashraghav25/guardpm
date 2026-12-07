@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yashraghav25/guardpm/internal/runlog"
 	"github.com/yashraghav25/guardpm/internal/runplan"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
 	"github.com/yashraghav25/guardpm/test/harness"
@@ -23,6 +24,20 @@ type shimEnv struct {
 	pkg        runplan.Package
 }
 
+// log is what the shim recorded.
+func (e shimEnv) log() []runlog.Entry {
+	e.t.Helper()
+	plan, err := runplan.Read(e.plan)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	entries, err := runlog.Read(plan.RunLog)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return entries
+}
+
 const outsider = "writes-outside-own-dir"
 
 func newShimEnv(t *testing.T) shimEnv {
@@ -32,8 +47,13 @@ func newShimEnv(t *testing.T) shimEnv {
 		Path: "node_modules/" + outsider, Name: outsider, Version: "1.0.0",
 		Integrity: lockIntegrity(t, e.proj, outsider), Status: "new",
 	}
-	plan, err := runplan.Write(t.TempDir(), &runplan.Plan{
-		ProjectDir: e.proj, NodeDir: e.nodeDir, Hardening: e.hardening,
+	runDir := t.TempDir()
+	runLog, err := runlog.Create(runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := runplan.Write(runDir, &runplan.Plan{
+		ProjectDir: e.proj, NodeDir: e.nodeDir, RunLog: runLog, Hardening: e.hardening,
 		ScriptTimeoutSeconds: 60, Packages: []runplan.Package{pkg},
 	})
 	if err != nil {
@@ -85,6 +105,16 @@ func TestShimRefusesAForgedIdentity(t *testing.T) {
 			t.Fatalf("%s@%s %q: the script ran despite the forged identity", c.name, c.version, c.integrity)
 		}
 	}
+	// Every refusal is on record, with its reason (M14).
+	log := e.log()
+	if len(log) != 4 {
+		t.Fatalf("run log has %d entries, want 4: %+v", len(log), log)
+	}
+	for _, entry := range log {
+		if entry.Action != runlog.Refused || entry.Path != e.pkg.Path || entry.Reason == "" {
+			t.Errorf("entry = %+v", entry)
+		}
+	}
 }
 
 func TestShimRunsTheRealIdentityInItsOwnSandbox(t *testing.T) {
@@ -96,6 +126,11 @@ func TestShimRunsTheRealIdentityInItsOwnSandbox(t *testing.T) {
 	m, ok := e.marker()
 	if !ok {
 		t.Fatal("the script didn't run")
+	}
+	// The shim recorded the run, with the script's own result (M14).
+	if log := e.log(); len(log) != 1 || log[0].Action != runlog.Ran || log[0].Path != e.pkg.Path ||
+		log[0].Event != "postinstall" || log[0].ExitCode != 0 || log[0].DurationMs <= 0 {
+		t.Errorf("run log = %+v", log)
 	}
 	if a, ok := m.Find("writeSibling"); !ok || a.OK {
 		t.Errorf("writeSibling = %+v, want it to fail", a)

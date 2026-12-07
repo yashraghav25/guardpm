@@ -306,15 +306,22 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Review focus:** the D6 "never mounted" list, and the teardown after npm exits.
 **Provisional commit:** `feat(ci): run npm rebuild inside an outer sandbox via script-shell`
 
-### M13 — Per-package inner sandboxes
+### M13 — Per-package inner sandboxes ✅
+
+**Status:** done 2026-12-08 (commit 64636de). CI run 47906925022 is green on both runners (nested inner sandboxes on ubuntu-24.04 with bwrap 0.9.0, and on ubuntu-22.04 with 0.6.1 without `--disable-userns`). The run plan (`plan.json`) is mounted read-only over the run folder. The shim identifies each package by install path, cross-checked with npm's variables. Found along the way:
+- nested `node_modules` must stay read-only inside a package's sandbox
+- scripts need npm's per-script PATH for `node-gyp` (spec D7/D9 updated)
+- npm hides the output of scripts that succeed, so the shim's skip and defer messages surface only with M14's run log
+
+Mutation-checked: removing the name, version or integrity check, looking packages up by folder name, running denied packages, and making the plan or nested packages writable all fail tests.
 
 **Blocked by:** M10, M12.
 **Delivers:** each script now runs in **its own inner sandbox** with its own permissions (deny-all for now, since grants arrive later).
 
-- [ ] The shim identifies the package from its working directory against the inventory, cross-checked with `npm_package_name`, `npm_package_version` **and `npm_package_integrity`** (spec D7). A mismatch or an unknown package means it refuses.
-- [ ] Packages denied in npm's `allowScripts` are skipped (`denied-by-npm-policy`, spec D16)
-- [ ] The run folder prepared before phase 3 holds the inventory and the effective permissions, read-only to the shim
-- [ ] End-to-end tests: `writes-outside-own-dir` (writing into another package) now fails; a fake `npm_package_name` or `npm_package_integrity` is refused; a denied package's marker is never created
+- [x] The shim identifies the package from its working directory against the inventory, cross-checked with `npm_package_name`, `npm_package_version` **and `npm_package_integrity`** (spec D7). A mismatch or an unknown package means it refuses.
+- [x] Packages denied in npm's `allowScripts` are skipped (`denied-by-npm-policy`, spec D16)
+- [x] The run folder prepared before phase 3 holds the inventory and the effective permissions, read-only to the shim
+- [x] End-to-end tests: `writes-outside-own-dir` (writing into another package) now fails; a fake `npm_package_name` or `npm_package_integrity` is refused; a denied package's marker is never created
 
 **Review focus:** package identification. Getting the wrong identity means getting the wrong permissions.
 **Provisional commit:** `feat(shim): launch a per-package inner sandbox for each script`

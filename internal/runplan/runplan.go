@@ -22,6 +22,8 @@ const FileName = "plan.json"
 type Plan struct {
 	ProjectDir string `json:"projectDir"` // absolute, same inside the outer sandbox
 	NodeDir    string `json:"nodeDir"`    // folder holding node
+	// RunLog is where the shim records every call (package runlog, M14).
+	RunLog string `json:"runLog"`
 	// Hardening: bubblewrap supports --disable-userns (spec D18, U2).
 	Hardening bool `json:"hardening"`
 	// ScriptTimeoutSeconds bounds each package's scripts (spec D7).
@@ -82,7 +84,7 @@ func Read(path string) (*Plan, error) {
 	if err := json.Unmarshal(data, &p); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if p.ProjectDir == "" || p.NodeDir == "" {
+	if p.ProjectDir == "" || p.NodeDir == "" || p.RunLog == "" {
 		return nil, fmt.Errorf("%s: incomplete plan", path)
 	}
 	return &p, nil

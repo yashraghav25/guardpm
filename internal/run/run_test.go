@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/yashraghav25/guardpm/internal/doctor"
+	"github.com/yashraghav25/guardpm/internal/lockfile"
 	"github.com/yashraghav25/guardpm/internal/policy"
+	"github.com/yashraghav25/guardpm/internal/runlog"
 	"github.com/yashraghav25/guardpm/internal/runplan"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
@@ -43,6 +45,34 @@ type fakeEnv struct {
 	outerErr    error
 	outers      []sandbox.Outer   // outer sandboxes started
 	runDirSeen  map[string][]byte // run folder contents while the sandbox ran
+	// shimLog edits what the simulated shim records in the run log; the
+	// default records every script the inventory expects, as a working
+	// shim would (M14).
+	shimLog func([]runlog.Entry) []runlog.Entry
+}
+
+// perfectShim is the run log of a run where npm handed every install script
+// to the shim: one "ran" entry per event, and the denied ones skipped.
+func perfectShim(project fs.FS) ([]runlog.Entry, error) {
+	inv, err := lockfile.Load(project)
+	if err != nil {
+		return nil, err
+	}
+	var out []runlog.Entry
+	for _, p := range inv.Scripted() {
+		for _, ev := range p.Events {
+			ev, _, _ = strings.Cut(ev, " ")
+			action := runlog.Ran
+			if p.DeniedByNPM {
+				action = runlog.DeniedByNPM
+			}
+			out = append(out, runlog.Entry{Path: p.Path, Name: p.Name, Version: p.Version, Event: ev, Action: action})
+		}
+	}
+	for _, ev := range inv.RootScripts {
+		out = append(out, runlog.Entry{Path: "", Event: ev, Action: runlog.DeferredRoot})
+	}
+	return out, nil
 }
 
 func newFake() *fakeEnv {
@@ -131,6 +161,24 @@ func (f *fakeEnv) env() Env {
 			})
 			if _, err := o.Args(); err != nil {
 				return sandbox.Result{}, err
+			}
+			// The shim's side of the run log, through the plan, as the
+			// real shim finds it.
+			plan, err := runplan.Read(o.PlanFile)
+			if err != nil {
+				return sandbox.Result{}, err
+			}
+			entries, err := perfectShim(f.after)
+			if err != nil {
+				return sandbox.Result{}, err
+			}
+			if f.shimLog != nil {
+				entries = f.shimLog(entries)
+			}
+			for _, e := range entries {
+				if err := runlog.Append(plan.RunLog, e); err != nil {
+					return sandbox.Result{}, err
+				}
 			}
 			return f.outerResult, f.outerErr
 		},
@@ -247,6 +295,7 @@ func TestFetchThenRebuildInTheOuterSandbox(t *testing.T) {
 		"fetched 3 packages; no package code ran.",
 		"running the install scripts of 2 packages with `npm rebuild --script-shell=" + sandbox.ShimPath + " --dangerously-allow-all-scripts`",
 		"inside guardpm's outer sandbox (no home folder, no network, no secrets), each package in its own inner sandbox",
+		"completeness check passed: 2 install scripts of 2 packages went through guardpm's shim.",
 		"Install scripts ran for 2 packages, each in its own sandbox",
 		"Done.",
 	} {
@@ -260,7 +309,14 @@ func TestFetchThenRebuildInTheOuterSandbox(t *testing.T) {
 	if ob.PlanFile != filepath.Join(ob.RunDir, runplan.FileName) {
 		t.Errorf("plan file = %q", ob.PlanFile)
 	}
+	// The run log (M14): there, empty, before the sandbox started.
+	if data, ok := f.runDirSeen[runlog.FileName]; !ok || len(data) != 0 {
+		t.Errorf("the run log wasn't prepared empty: %q (present: %v)", data, ok)
+	}
 	plan := seenPlan(t, f)
+	if plan.RunLog != filepath.Join(ob.RunDir, runlog.FileName) {
+		t.Errorf("plan.RunLog = %q", plan.RunLog)
+	}
 	if plan.ProjectDir != "/home/dev/app" || plan.NodeDir != "/usr/local/bin" || !plan.Hardening || plan.ScriptTimeoutSeconds != 600 {
 		t.Errorf("plan = %+v", plan)
 	}
@@ -340,10 +396,64 @@ func TestPlanCarriesThePolicysVerdicts(t *testing.T) {
 
 func TestProjectScriptsLeaveTheInstallIncomplete(t *testing.T) {
 	f := newFake()
-	scripted(f, map[string]string{"prepare": "husky"})
+	scripted(f, map[string]string{"postinstall": "husky"})
 	o, out, _ := f.run(t)
-	if o != Incomplete || !strings.Contains(out, "Your project's own scripts (prepare) haven't run yet (milestone M24)") {
+	if o != Incomplete || !strings.Contains(out, "Your project's own scripts (postinstall) haven't run yet (milestone M24)") {
 		t.Errorf("outcome %v, output:\n%s", o, out)
+	}
+	if !strings.Contains(out, "; 1 of your project's own deferred.") {
+		t.Errorf("the deferral the shim recorded isn't reported:\n%s", out)
+	}
+}
+
+// M14: npm succeeded, but the run log doesn't show every install script
+// going through the shim. That's a failed install, never "Done.".
+func TestRoutingMismatchFailsTheInstall(t *testing.T) {
+	tests := []struct {
+		name   string
+		edit   func([]runlog.Entry) []runlog.Entry
+		stderr string
+	}{
+		{"nothing reached the shim", func([]runlog.Entry) []runlog.Entry { return nil },
+			"esbuild@0.25.0 (node_modules/esbuild): its postinstall script never reached guardpm's shim"},
+		{"npm's implicit node-gyp step bypassed it", func(es []runlog.Entry) []runlog.Entry {
+			return slices.DeleteFunc(es, func(e runlog.Entry) bool { return e.Path == "node_modules/addon" })
+		}, "addon@1.0.0 (node_modules/addon): its install script never reached guardpm's shim"},
+		{"an entry for a package without scripts", func(es []runlog.Entry) []runlog.Entry {
+			return append(es, runlog.Entry{Path: "node_modules/plain", Event: "install", Action: runlog.Ran})
+		}, "node_modules/plain, which isn't a package with install scripts"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake()
+			scripted(f, nil)
+			f.shimLog = tt.edit
+			o, out, errOut := f.run(t)
+			if o != Incomplete {
+				t.Errorf("outcome %v, want Incomplete", o)
+			}
+			for _, s := range []string{"script routing mismatch", tt.stderr, "treated as a failed install"} {
+				if !strings.Contains(errOut, s) {
+					t.Errorf("stderr doesn't contain %q:\n%s", s, errOut)
+				}
+			}
+			if strings.Contains(out, "Done.") || strings.Contains(out, "completeness check passed") {
+				t.Errorf("a mismatch was reported as a success:\n%s", out)
+			}
+		})
+	}
+}
+
+// A run log that can't be read vouches for nothing.
+func TestUnreadableRunLogFailsTheInstall(t *testing.T) {
+	f := newFake()
+	scripted(f, nil)
+	f.shimLog = func(es []runlog.Entry) []runlog.Entry {
+		return append(es, runlog.Entry{Path: "node_modules/esbuild", Event: "postinstall", Action: "approved-by-me"})
+	}
+	o, out, errOut := f.run(t)
+	if o != Incomplete || !strings.Contains(errOut, "the run log can't be read") || strings.Contains(out, "Done.") {
+		t.Errorf("outcome %v\nstdout: %s\nstderr: %s", o, out, errOut)
 	}
 }
 

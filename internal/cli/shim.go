@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yashraghav25/guardpm/internal/runlog"
 	"github.com/yashraghav25/guardpm/internal/runplan"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
@@ -25,7 +26,8 @@ const timeoutExit = 124
 // Milestone M13: the shim identifies the package (runplan.Identify), then
 // runs the script in that package's own inner sandbox, nested inside the
 // outer one: only its own folder writable, no network, a clean environment,
-// a time limit, and nothing left running when it ends.
+// a time limit, and nothing left running when it ends. Milestone M14: every
+// call it can attribute is recorded in the run log.
 func runShim(args []string, stdout, stderr io.Writer) int {
 	refuse := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "guardpm shim: refusing to run: "+format+"\n", a...)
@@ -48,17 +50,42 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 		return refuse("%v", err)
 	}
 
+	// From here on every call is recorded in the run log (spec D11, M14),
+	// which guardpm checks against the inventory once npm is done.
 	id := plan.Identify(wd, os.Getenv)
-	event := os.Getenv("npm_lifecycle_event")
+	entry := runlog.Entry{
+		Path:    logPath(plan.ProjectDir, wd),
+		Name:    id.Package.Name,
+		Version: id.Package.Version,
+		Event:   os.Getenv("npm_lifecycle_event"),
+		Start:   time.Now().UTC(),
+	}
+	record := func(a runlog.Action) error {
+		entry.Action = a
+		return runlog.Append(plan.RunLog, entry)
+	}
+	refuseAndRecord := func(format string, a ...any) int {
+		entry.Reason = fmt.Sprintf(format, a...)
+		if err := record(runlog.Refused); err != nil {
+			fmt.Fprintf(stderr, "guardpm shim: %v\n", err)
+		}
+		return refuse("%s", entry.Reason)
+	}
+	// skip records a call that doesn't run, and only then lets npm go on.
+	skip := func(a runlog.Action, format string, args ...any) int {
+		if err := record(a); err != nil {
+			return refuse("%v", err)
+		}
+		fmt.Fprintf(stderr, format, args...)
+		return ExitOK
+	}
 	switch id.Action {
 	case runplan.Refuse:
-		return refuse("%s", id.Reason)
+		return refuseAndRecord("%s", id.Reason)
 	case runplan.DeferRoot:
-		fmt.Fprintf(stderr, "guardpm: deferring your project's own %q script: it runs after the dependencies (milestone M24)\n", event)
-		return ExitOK
+		return skip(runlog.DeferredRoot, "guardpm: deferring your project's own %q script: it runs after the dependencies (milestone M24)\n", entry.Event)
 	case runplan.SkipDenied:
-		fmt.Fprintf(stderr, "guardpm: skipping %s@%s %s: your package.json allowScripts denies it (spec D16)\n", id.Package.Name, id.Package.Version, event)
-		return ExitOK
+		return skip(runlog.DeniedByNPM, "guardpm: skipping %s@%s %s: your package.json allowScripts denies it (spec D16)\n", entry.Name, entry.Version, entry.Event)
 	}
 
 	// This binary, for the inner sandbox's __exec helper. Inside the outer
@@ -68,7 +95,7 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 		self, err = filepath.EvalSymlinks(self)
 	}
 	if err != nil {
-		return refuse("finding guardpm's own binary: %v", err)
+		return refuseAndRecord("finding guardpm's own binary: %v", err)
 	}
 	in := sandbox.Inner{
 		NodeModules: filepath.Join(plan.ProjectDir, "node_modules"),
@@ -82,23 +109,44 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 	}
 	bwargs, err := in.Args()
 	if err != nil {
-		return refuse("%v", err)
+		return refuseAndRecord("%v", err)
 	}
 	bwrap, err := exec.LookPath("bwrap")
 	if err != nil {
-		return refuse("bubblewrap isn't available inside the outer sandbox: %v", err)
+		return refuseAndRecord("bubblewrap isn't available inside the outer sandbox: %v", err)
 	}
 	timeout := time.Duration(plan.ScriptTimeoutSeconds) * time.Second
 	res, err := sandbox.Run(bwrap, bwargs, timeout, stdout, stderr)
-	switch {
-	case err != nil:
-		return refuse("starting %s@%s's sandbox: %v", id.Package.Name, id.Package.Version, err)
-	case res.TimedOut:
-		fmt.Fprintf(stderr, "guardpm: %s@%s %s was stopped after %s (its time limit); everything it started was killed\n",
-			id.Package.Name, id.Package.Version, event, timeout)
-		return timeoutExit
+	if err != nil {
+		return refuseAndRecord("starting %s@%s's sandbox: %v", entry.Name, entry.Version, err)
 	}
-	return res.ExitCode
+	code := res.ExitCode
+	if res.TimedOut {
+		fmt.Fprintf(stderr, "guardpm: %s@%s %s was stopped after %s (its time limit); everything it started was killed\n",
+			entry.Name, entry.Version, entry.Event, timeout)
+		code = timeoutExit
+	}
+	entry.DurationMs, entry.ExitCode, entry.TimedOut = res.Duration.Milliseconds(), code, res.TimedOut
+	if err := record(runlog.Ran); err != nil {
+		// The script ran, but guardpm can't vouch for it: fail the install.
+		fmt.Fprintf(stderr, "guardpm shim: %s@%s %s ran, but %v\n", entry.Name, entry.Version, entry.Event, err)
+		return ExitEnvUsage
+	}
+	return code
+}
+
+// logPath is how the run log names the folder npm ran a script in: the
+// install path relative to the project, "" for the project itself, and the
+// absolute folder for anything outside it.
+func logPath(project, wd string) string {
+	wd = filepath.Clean(wd)
+	if wd == project {
+		return ""
+	}
+	if rel, err := filepath.Rel(project, wd); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+		return filepath.ToSlash(rel)
+	}
+	return wd
 }
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

@@ -3,9 +3,10 @@
 // Phases so far: 0 preflight, 1 fetch with no package code running (M8),
 // 2 inventory of what's now installed, 3 install scripts via `npm rebuild`
 // inside the outer sandbox (M12), each script in its own inner sandbox
-// started by the shim (M13). The completeness check (M14), policy outcomes
-// (M15) and the project's own scripts (M24) come later; until then the
-// output says what didn't happen.
+// started by the shim (M13), then the completeness check of the shim's run
+// log against the inventory (M14). Policy outcomes (M15) and the project's
+// own scripts (M24) come later; until then the output says what didn't
+// happen.
 package run
 
 import (
@@ -22,6 +23,7 @@ import (
 	"github.com/yashraghav25/guardpm/internal/doctor"
 	"github.com/yashraghav25/guardpm/internal/lockfile"
 	"github.com/yashraghav25/guardpm/internal/policy"
+	"github.com/yashraghav25/guardpm/internal/runlog"
 	"github.com/yashraghav25/guardpm/internal/runplan"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
@@ -136,7 +138,11 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 		return fail("preparing the run folder: %v", err)
 	}
 	defer os.RemoveAll(runDir)
-	planFile, err := runplan.Write(runDir, e.plan(inv, pol))
+	logFile, err := runlog.Create(runDir)
+	if err != nil {
+		return fail("creating the run log: %v", err)
+	}
+	planFile, err := runplan.Write(runDir, e.plan(inv, pol, logFile))
 	if err != nil {
 		return fail("writing the run plan: %v", err)
 	}
@@ -162,6 +168,24 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 		fmt.Fprintf(stderr, "guardpm ci: install scripts failed: `npm rebuild` exited with %d (see npm's output above). The sandbox and everything in it were stopped.\n", res.ExitCode)
 		return Incomplete
 	}
+
+	// ---- completeness check: the sandbox is gone, so nothing writes to the
+	// log any more. Every install script must have gone through the shim
+	// (spec D11). ----
+	entries, err := runlog.Read(logFile)
+	var r routing
+	if err != nil {
+		r.Problems = []string{fmt.Sprintf("the run log can't be read: %v", err)}
+	} else {
+		r = checkRouting(inv, entries)
+	}
+	if len(r.Problems) > 0 {
+		fmt.Fprintf(stderr, "guardpm ci: script routing mismatch: npm finished, but guardpm can't confirm that every install script ran in its sandbox (spec D11):\n  - %s\nThis is treated as a failed install.\n",
+			strings.Join(r.Problems, "\n  - "))
+		return Incomplete
+	}
+	say("completeness check passed: %s of %s went through guardpm's shim%s.",
+		plural(r.Ran, "install script"), plural(r.Packages, "package"), skipped(r))
 	return finish(stdout, inv, fmt.Sprintf(
 		"\nInstall scripts ran for %s, each in its own sandbox: only its own folder writable, no network,\nno secrets. Approved permissions take effect from milestone M17; until then every package runs with none.",
 		plural(len(toRun), "package")))
@@ -186,7 +210,7 @@ func readPolicy(fsys fs.FS) (*policy.Policy, error) {
 
 // plan is the run plan the shim works from: every scripted package with its
 // lockfile identity and decide's verdict (spec D7, milestone M13).
-func (e Env) plan(inv lockfile.Inventory, pol *policy.Policy) *runplan.Plan {
+func (e Env) plan(inv lockfile.Inventory, pol *policy.Policy, runLog string) *runplan.Plan {
 	timeout := e.ScriptTimeout
 	if timeout <= 0 {
 		timeout = DefaultScriptTimeout
@@ -194,6 +218,7 @@ func (e Env) plan(inv lockfile.Inventory, pol *policy.Policy) *runplan.Plan {
 	p := &runplan.Plan{
 		ProjectDir:           e.ProjectDir,
 		NodeDir:              e.NodeDir,
+		RunLog:               runLog,
 		Hardening:            e.Hardening,
 		ScriptTimeoutSeconds: int(timeout / time.Second),
 		Packages:             []runplan.Package{},
@@ -291,15 +316,30 @@ func npmNoScripts(environ []string, args ...string) ([]string, []string) {
 	return append(append([]string{}, args...), "--ignore-scripts"), env
 }
 
-// running lists the scripted packages guardpm runs (all but npm-denied ones).
+// running lists the scripted packages guardpm expects npm to run (see runs).
 func running(inv lockfile.Inventory) []lockfile.Package {
 	var out []lockfile.Package
 	for _, p := range inv.Scripted() {
-		if !p.DeniedByNPM {
+		if runs(p) {
 			out = append(out, p)
 		}
 	}
 	return out
+}
+
+// skipped describes the calls the shim recorded but didn't run.
+func skipped(r routing) string {
+	var parts []string
+	if r.Denied > 0 {
+		parts = append(parts, fmt.Sprintf("%d skipped because allowScripts denies them", r.Denied))
+	}
+	if r.Deferred > 0 {
+		parts = append(parts, fmt.Sprintf("%d of your project's own deferred", r.Deferred))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "; " + strings.Join(parts, ", ")
 }
 
 // finish reports the end of a run whose dependency scripts are done (or

@@ -13,6 +13,7 @@ func testPlan() *Plan {
 	return &Plan{
 		ProjectDir: "/home/dev/app",
 		NodeDir:    "/usr/local/bin",
+		RunLog:     "/tmp/guardpm-run-1/run.log",
 		Packages: []Package{
 			{Path: "node_modules/esbuild", Name: "esbuild", Version: "0.25.0", Integrity: "sha512-esbuild", Status: "approved",
 				Permissions: Permissions{Network: []string{"registry.npmjs.org"}}},
@@ -126,8 +127,9 @@ func TestWriteRead(t *testing.T) {
 func TestReadRefusesIncompletePlans(t *testing.T) {
 	dir := t.TempDir()
 	for name, p := range map[string]*Plan{
-		"no project": {NodeDir: "/usr/bin"},
-		"no node":    {ProjectDir: "/home/dev/app"},
+		"no project": {NodeDir: "/usr/bin", RunLog: "/tmp/run/run.log"},
+		"no node":    {ProjectDir: "/home/dev/app", RunLog: "/tmp/run/run.log"},
+		"no run log": {ProjectDir: "/home/dev/app", NodeDir: "/usr/bin"},
 	} {
 		path, err := Write(dir, p)
 		if err != nil {

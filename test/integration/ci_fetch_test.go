@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -98,6 +99,8 @@ func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 		"`npm ci --ignore-scripts` (no package code runs)",
 		"no package code ran.",
 		"inside guardpm's outer sandbox (no home folder, no network, no secrets), each package in its own inner sandbox",
+		"completeness check passed:",
+		"went through guardpm's shim",
 		"Install scripts ran for",
 		"each in its own sandbox",
 		"Done.",
@@ -107,8 +110,8 @@ func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 // Spec D16: a package the project's allowScripts denies is skipped by the
 // shim. npm itself is told to run everything (--dangerously-allow-all-scripts
 // overrides its own denials, M1 F2), so the shim is what stops it. npm hides
-// the output of scripts that succeed, so the shim's message only shows in
-// the run log (M14); the marker is the evidence here.
+// the output of scripts that succeed, so the shim's own message never shows;
+// its run log (M14) is what reports the skip.
 func TestCISkipsPackagesDeniedByAllowScripts(t *testing.T) {
 	b, _, _ := newBuilder(t)
 	proj := b.Project(harness.ProjectSpec{
@@ -126,7 +129,55 @@ func TestCISkipsPackagesDeniedByAllowScripts(t *testing.T) {
 	if _, ok := m[harness.MarkerKey("writes-own-dir", "1.0.0", "postinstall")]; !ok {
 		t.Error("the allowed package's script didn't run")
 	}
-	mustContain(t, r.Stdout, "Skipped on purpose", "slow-script@1.0.0", "Done.")
+	mustContain(t, r.Stdout,
+		"completeness check passed: 1 install script of 1 package went through guardpm's shim; 1 skipped because allowScripts denies them.",
+		"Skipped on purpose", "slow-script@1.0.0", "Done.")
+}
+
+// Milestone M14: a package the lockfile says has install scripts, but whose
+// scripts never reach the shim, fails the install. (Here the lockfile is
+// edited after the fact, so npm has nothing to run for it: the same thing
+// guardpm would see if an npm change stopped routing some script through
+// --script-shell.)
+func TestCIFailsWhenAScriptNeverReachesTheShim(t *testing.T) {
+	b, _, _ := newBuilder(t)
+	proj := b.Project(harness.ProjectSpec{Deps: []string{"writes-own-dir", "no-script"}})
+	lockPath := filepath.Join(proj, "package-lock.json")
+	data, err := os.ReadFile(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lock map[string]any
+	if err := json.Unmarshal(data, &lock); err != nil {
+		t.Fatal(err)
+	}
+	lock["packages"].(map[string]any)["node_modules/no-script"].(map[string]any)["hasInstallScript"] = true
+	if data, err = json.MarshalIndent(lock, "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lockPath, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	r := b.Guardpm(guardpmBin, proj, nil, "ci")
+	if r.Code != 1 {
+		t.Fatalf("exit %d, want 1\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
+	}
+	mustContain(t, r.Stderr,
+		"script routing mismatch",
+		"no-script@1.0.0 (node_modules/no-script): the lockfile says it has install scripts, but none reached guardpm's shim",
+		"treated as a failed install")
+	if strings.Contains(r.Stdout, "Done.") || strings.Contains(r.Stdout, "completeness check passed") {
+		t.Errorf("reported as a success:\n%s", r.Stdout)
+	}
+	// The other package's script did run, through the shim, and the check
+	// doesn't blame it.
+	if _, ok := harness.ReadMarkers(t, proj)[harness.MarkerKey("writes-own-dir", "1.0.0", "postinstall")]; !ok {
+		t.Error("writes-own-dir's script didn't run")
+	}
+	if strings.Contains(r.Stderr, "writes-own-dir@") {
+		t.Errorf("the check blamed a package whose script went through the shim:\n%s", r.Stderr)
+	}
 }
 
 func TestCIBuildsNativeAddonsOffline(t *testing.T) {
@@ -166,7 +217,9 @@ func TestCIDefersTheProjectsOwnScripts(t *testing.T) {
 	if _, ok := m[harness.MarkerKey("writes-own-dir", "1.0.0", "postinstall")]; !ok {
 		t.Error("the dependency's script didn't run")
 	}
-	mustContain(t, r.Stdout, "Your project's own scripts (preinstall, postinstall) haven't run yet (milestone M24)")
+	mustContain(t, r.Stdout,
+		"; 2 of your project's own deferred.", // npm handed both to the shim (M1 S1), which recorded them
+		"Your project's own scripts (preinstall, postinstall) haven't run yet (milestone M24)")
 }
 
 // M1 F1: when npm rebuild fails, it abandons the scripts still running. The
