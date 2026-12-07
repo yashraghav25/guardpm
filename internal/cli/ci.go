@@ -8,7 +8,9 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/yashraghav25/guardpm/internal/decide"
 	"github.com/yashraghav25/guardpm/internal/lockfile"
+	"github.com/yashraghav25/guardpm/internal/policy"
 	pipeline "github.com/yashraghav25/guardpm/internal/run"
 )
 
@@ -54,50 +56,65 @@ func runCI(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "guardpm ci: %v\n", err)
 		return ExitInternal
 	}
-	writePlan(stdout, inv)
+	pol, exists, err := policy.ReadFile(wd)
+	if err != nil {
+		fmt.Fprintf(stderr, "guardpm ci: %v\n", err)
+		return ExitEnvUsage
+	}
+	writePlan(stdout, inv, decide.Decide(inv, pol), exists, len(pol.Packages))
 	return ExitOK
 }
 
 // writePlan describes what `guardpm ci` would do, without doing any of it.
 // (Milestone M25 moves reporting into its own module.)
-func writePlan(w io.Writer, inv lockfile.Inventory) {
-	scripted := inv.Scripted()
-	var run, denied []lockfile.Package
-	for _, p := range scripted {
-		if p.DeniedByNPM {
-			denied = append(denied, p)
+func writePlan(w io.Writer, inv lockfile.Inventory, plan decide.Plan, policyExists bool, approvedNames int) {
+	var run, denied []decide.Decision
+	counts := map[decide.Status]int{}
+	for _, d := range plan.Decisions {
+		if d.Runs() {
+			run = append(run, d)
+			counts[d.Status]++
 		} else {
-			run = append(run, p)
+			denied = append(denied, d)
 		}
 	}
 
 	fmt.Fprintln(w, "guardpm ci --plan: nothing is installed or run.")
 	fmt.Fprintln(w)
 	fmt.Fprintf(w, "%s: lockfile v%d, %s, %d with install scripts.\n",
-		inv.LockfileName, inv.LockfileVersion, count(len(inv.Packages), "package"), len(scripted))
+		inv.LockfileName, inv.LockfileVersion, count(len(inv.Packages), "package"), len(plan.Decisions))
+	if policyExists {
+		fmt.Fprintf(w, "%s: %s approved.\n", policy.FileName, count(approvedNames, "package"))
+	} else {
+		fmt.Fprintf(w, "No %s yet: every package with install scripts is new and would run with no permissions (spec D5).\n", policy.FileName)
+	}
 	fmt.Fprintln(w)
 
 	if len(run) == 0 {
 		fmt.Fprintln(w, "No dependency install scripts would run.")
 	} else {
-		fmt.Fprintln(w, "Dependency install scripts guardpm would run, each in its own sandbox:")
+		fmt.Fprintf(w, "Dependency install scripts guardpm would run, each in its own sandbox (%d approved, %d changed, %d new):\n",
+			counts[decide.Approved], counts[decide.Changed], counts[decide.New])
 		var table strings.Builder
 		tw := tabwriter.NewWriter(&table, 0, 0, 3, ' ', 0)
-		fmt.Fprintln(tw, "  PACKAGE\tSCRIPTS\tNOTES")
-		for _, p := range run {
-			fmt.Fprintf(tw, "  %s\t%s\t%s\n", label(p), events(p), notes(p))
+		fmt.Fprintln(tw, "  PACKAGE\tSCRIPTS\tSTATUS\tRUNS WITH\tNOTES")
+		for _, d := range run {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", label(d.Package), events(d.Package), d.Describe(), decide.FormatPermissions(d.Permissions), notes(d))
 		}
 		tw.Flush()
 		for _, line := range strings.SplitAfter(table.String(), "\n") {
 			io.WriteString(w, strings.TrimRight(line, " \n")+strings.Repeat("\n", strings.Count(line, "\n")))
+		}
+		if outer := decide.FormatPermissions(plan.Outer); outer != "none" {
+			fmt.Fprintf(w, "\nThe sandbox running npm itself gets all of these combined (spec D3): %s\n", outer)
 		}
 	}
 
 	if len(denied) > 0 {
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "Skipped, because your package.json allowScripts denies them (spec D16):")
-		for _, p := range denied {
-			fmt.Fprintf(w, "  %s\n", label(p))
+		for _, d := range denied {
+			fmt.Fprintf(w, "  %s\n", label(d.Package))
 		}
 	}
 
@@ -139,8 +156,15 @@ func events(p lockfile.Package) string {
 	return strings.Join(p.Events, ", ")
 }
 
-func notes(p lockfile.Package) string {
+func notes(d decide.Decision) string {
+	p := d.Package
 	var n []string
+	if d.SameVersionNewContents {
+		n = append(n, "SAME VERSION, DIFFERENT CONTENTS: re-published or tampered?")
+	}
+	if d.Unpinnable {
+		n = append(n, "no integrity in the lockfile, so it can't be pinned")
+	}
 	if p.Reason == "binding.gyp" {
 		n = append(n, "binding.gyp only; not flagged in the lockfile")
 	}

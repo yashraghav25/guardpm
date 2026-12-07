@@ -7,8 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yashraghav25/guardpm/internal/decide"
 	"github.com/yashraghav25/guardpm/internal/doctor"
 	"github.com/yashraghav25/guardpm/internal/lockfile"
+	"github.com/yashraghav25/guardpm/internal/policy"
 	pipeline "github.com/yashraghav25/guardpm/internal/run"
 )
 
@@ -72,28 +74,43 @@ func TestCIPlanExitCodes(t *testing.T) {
 	})
 }
 
+func planText(inv lockfile.Inventory, pol *policy.Policy, exists bool) string {
+	var b strings.Builder
+	writePlan(&b, inv, decide.Decide(inv, pol), exists, len(pol.Packages))
+	return b.String()
+}
+
 func TestWritePlan(t *testing.T) {
 	inv := lockfile.Inventory{
 		LockfileName: "package-lock.json", LockfileVersion: 3, Installed: true,
 		Packages: []lockfile.Package{
 			{Path: "node_modules/plain", Name: "plain", Version: "1.0.0"},
-			{Path: "node_modules/esbuild", Name: "esbuild", Version: "0.25.0", Scripted: true, Reason: "lockfile", Events: []string{"postinstall"}},
-			{Path: "node_modules/addon", Name: "addon", Version: "1.0.0", Scripted: true, Reason: "binding.gyp", Events: []string{"install (node-gyp rebuild)"}, Optional: true},
-			{Path: "node_modules/a/node_modules/esbuild", Name: "esbuild", Version: "0.18.0", Scripted: true, Reason: "lockfile", Events: []string{"postinstall"}},
-			{Path: "node_modules/denied", Name: "denied", Version: "2.0.0", Scripted: true, Reason: "lockfile", DeniedByNPM: true},
+			{Path: "node_modules/esbuild", Name: "esbuild", Version: "0.25.0", Integrity: "sha512-E25", Scripted: true, Reason: "lockfile", Events: []string{"postinstall"}},
+			{Path: "node_modules/addon", Name: "addon", Version: "1.0.0", Integrity: "sha512-A1", Scripted: true, Reason: "binding.gyp", Events: []string{"install (node-gyp rebuild)"}, Optional: true},
+			{Path: "node_modules/a/node_modules/esbuild", Name: "esbuild", Version: "0.18.0", Integrity: "sha512-E18", Scripted: true, Reason: "lockfile", Events: []string{"postinstall"}},
+			{Path: "node_modules/sharp", Name: "sharp", Version: "0.34.2", Integrity: "sha512-NEW", Scripted: true, Reason: "lockfile", Events: []string{"install"}},
+			{Path: "node_modules/denied", Name: "denied", Version: "2.0.0", Integrity: "sha512-D", Scripted: true, Reason: "lockfile", DeniedByNPM: true},
 		},
 		RootScripts: []string{"postinstall", "prepare"},
 	}
-	var b strings.Builder
-	writePlan(&b, inv)
+	pol := policy.New()
+	pol.AddPin("esbuild", policy.Pin{Version: "0.25.0", Integrity: "sha512-E25"})
+	pol.Grant("esbuild", policy.Permissions{Network: []string{"registry.npmjs.org"}})
+	pol.AddPin("sharp", policy.Pin{Version: "0.34.2", Integrity: "sha512-OLD"})
+	pol.Grant("sharp", policy.Permissions{BuildTools: true})
 
 	// Column widths come from tabwriter, so check content, not spacing.
-	out := b.String()
+	out := planText(inv, pol, true)
 	for _, s := range []string{
-		"package-lock.json: lockfile v3, 5 packages, 4 with install scripts.",
-		"esbuild@0.25.0", "postinstall",
-		"addon@1.0.0", "install (node-gyp rebuild)", "binding.gyp only; not flagged in the lockfile; optional",
-		"esbuild@0.18.0 (node_modules/a/node_modules/esbuild)",
+		"package-lock.json: lockfile v3, 6 packages, 5 with install scripts.",
+		"guardpm.policy.json: 2 packages approved.",
+		"(1 approved, 2 changed, 1 new)",
+		"STATUS", "RUNS WITH",
+		"esbuild@0.25.0", "approved", "network: registry.npmjs.org",
+		"esbuild@0.18.0 (node_modules/a/node_modules/esbuild)", "changed from 0.25.0",
+		"addon@1.0.0", "install (node-gyp rebuild)", "new", "binding.gyp only; not flagged in the lockfile; optional",
+		"sharp@0.34.2", "changed: 0.34.2 with different contents", "buildTools", "SAME VERSION, DIFFERENT CONTENTS",
+		"The sandbox running npm itself gets all of these combined (spec D3): network: registry.npmjs.org; buildTools",
 		"Skipped, because your package.json allowScripts denies them (spec D16):\n  denied@2.0.0",
 		"Your project's own scripts, run unsandboxed after the dependencies (spec D3): postinstall, prepare",
 	} {
@@ -115,17 +132,32 @@ func TestWritePlan(t *testing.T) {
 }
 
 func TestWritePlanNotes(t *testing.T) {
-	var b strings.Builder
-	writePlan(&b, lockfile.Inventory{LockfileName: "package-lock.json", LockfileVersion: 3})
-	if !strings.Contains(b.String(), "No dependency install scripts would run.") ||
-		!strings.Contains(b.String(), "node_modules isn't installed") {
-		t.Errorf("not-installed plan:\n%s", b.String())
+	out := planText(lockfile.Inventory{LockfileName: "package-lock.json", LockfileVersion: 3}, policy.New(), false)
+	for _, s := range []string{
+		"No dependency install scripts would run.",
+		"node_modules isn't installed",
+		"No guardpm.policy.json yet: every package with install scripts is new and would run with no permissions",
+	} {
+		if !strings.Contains(out, s) {
+			t.Errorf("plan doesn't contain %q:\n%s", s, out)
+		}
 	}
 
-	b.Reset()
-	writePlan(&b, lockfile.Inventory{LockfileName: "package-lock.json", LockfileVersion: 3, Installed: true,
-		Packages: []lockfile.Package{{Path: "node_modules/x", Name: "x", Version: "1.0.0", Stale: true}}})
-	if !strings.Contains(b.String(), "1 package in node_modules doesn't match") {
-		t.Errorf("stale plan:\n%s", b.String())
+	out = planText(lockfile.Inventory{LockfileName: "package-lock.json", LockfileVersion: 3, Installed: true,
+		Packages: []lockfile.Package{{Path: "node_modules/x", Name: "x", Version: "1.0.0", Stale: true}}}, policy.New(), true)
+	if !strings.Contains(out, "1 package in node_modules doesn't match") {
+		t.Errorf("stale plan:\n%s", out)
+	}
+}
+
+func TestCIPlanRefusesAnInvalidPolicy(t *testing.T) {
+	inProject(t, map[string]string{
+		"package.json":        `{"name":"app","version":"1.0.0"}`,
+		"package-lock.json":   `{"lockfileVersion":3,"packages":{"":{}}}`,
+		"guardpm.policy.json": `{"schemaVersion":1,"packages":{},"typo":1}`,
+	})
+	code, _, stderr := run("ci", "--plan")
+	if code != ExitEnvUsage || !strings.Contains(stderr, "typo: unknown field") {
+		t.Errorf("code %d, stderr %q", code, stderr)
 	}
 }

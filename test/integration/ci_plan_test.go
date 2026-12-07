@@ -3,12 +3,14 @@
 package integration
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/yashraghav25/guardpm/internal/policy"
 	"github.com/yashraghav25/guardpm/test/harness"
 )
 
@@ -123,6 +125,74 @@ func TestCIPlanRefusesOutOfScopeProjects(t *testing.T) {
 	r = b.Guardpm(guardpmBin, proj, nil, "ci", "--plan")
 	if r.Code != 2 || !strings.Contains(r.Stderr, "is a link to the folder") {
 		t.Errorf("file: folder: exit %d, stderr %q", r.Code, r.Stderr)
+	}
+}
+
+// lockIntegrity reads a package's integrity from a project's lockfile.
+func lockIntegrity(t *testing.T, proj, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(proj, "package-lock.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lock struct {
+		Packages map[string]struct {
+			Integrity string `json:"integrity"`
+		} `json:"packages"`
+	}
+	if err := json.Unmarshal(data, &lock); err != nil {
+		t.Fatal(err)
+	}
+	i := lock.Packages["node_modules/"+name].Integrity
+	if i == "" {
+		t.Fatalf("no integrity for %s", name)
+	}
+	return i
+}
+
+// The hijacked-upgrade case from benchmark A9, through the real CLI: the
+// policy approves upgrade-target@1.0.0; the project now has 1.0.1.
+func TestCIPlanShowsStatusesFromThePolicy(t *testing.T) {
+	b, _, _ := newBuilder(t)
+	old := b.Project(harness.ProjectSpec{Deps: []string{"upgrade-target-1.0.0", "writes-own-dir"}})
+
+	pol := policy.New()
+	pol.AddPin("upgrade-target", policy.Pin{Version: "1.0.0", Integrity: lockIntegrity(t, old, "upgrade-target")})
+	pol.Grant("upgrade-target", policy.Permissions{Network: []string{"downloads.guardpm.test"}})
+	pol.AddPin("writes-own-dir", policy.Pin{Version: "1.0.0", Integrity: lockIntegrity(t, old, "writes-own-dir")})
+
+	proj := b.Project(harness.ProjectSpec{Deps: []string{"upgrade-target-1.0.1", "writes-own-dir", "slow-script"}})
+	if err := policy.WriteFile(proj, pol); err != nil {
+		t.Fatal(err)
+	}
+	r := b.Guardpm(guardpmBin, proj, nil, "ci", "--plan")
+	if r.Code != 0 {
+		t.Fatalf("exit %d\n%s", r.Code, r.Stderr)
+	}
+	t.Logf("plan:\n%s", r.Stdout)
+
+	line := func(label string) string {
+		for _, l := range strings.Split(r.Stdout, "\n") {
+			if strings.Contains(l, label) {
+				return l
+			}
+		}
+		t.Fatalf("no line for %s", label)
+		return ""
+	}
+	mustContain(t, line("upgrade-target@1.0.1"), "changed from 1.0.0", "network: downloads.guardpm.test")
+	mustContain(t, line("writes-own-dir@1.0.0"), "approved", "none")
+	mustContain(t, line("slow-script@1.0.0"), "new", "none")
+	mustContain(t, r.Stdout,
+		"guardpm.policy.json: 2 packages approved.",
+		"(1 approved, 1 changed, 1 new)",
+		"gets all of these combined (spec D3): network: downloads.guardpm.test",
+	)
+
+	// --plan never writes the policy.
+	after, _, err := policy.ReadFile(proj)
+	if err != nil || !policy.Equal(after, pol) {
+		t.Errorf("--plan changed the policy (err %v)", err)
 	}
 }
 

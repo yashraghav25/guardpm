@@ -238,15 +238,17 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 
 ## Policy (M9–M10)
 
-### M9 — Policy file
+### M9 — Policy file ✅
+
+**Status:** done 2026-12-07 (commit c9b7623). CI run 47873508690 is green. The hand-written canonical golden file round-trips byte for byte, and a shuffled equivalent normalizes to it. The host, env-name and package-name rules live here for approve (M16) and the proxy (M18) to reuse.
 
 **Blocked by:** M4.
 **Delivers:** reading and writing `guardpm.policy.json` safely.
 
-- [ ] Data model from spec D5. Validation errors point at the offending field. Unknown fields are rejected.
-- [ ] Stable save: sorted keys, two-space indent, trailing newline. Loading and saving unchanged gives identical bytes.
-- [ ] Operations: add pin, prune pins, merge grants (for `approve`)
-- [ ] Golden-file tests for formatting, and tests for validation errors
+- [x] Data model from spec D5. Validation errors point at the offending field. Unknown fields are rejected.
+- [x] Stable save: sorted keys, two-space indent, trailing newline. Loading and saving unchanged gives identical bytes.
+- [x] Operations: add pin, prune pins, merge grants (for `approve`)
+- [x] Golden-file tests for formatting, and tests for validation errors
 
 **Review focus:** strict validation. A typo in a permission name must fail, not be silently ignored.
 **Provisional commit:** `feat(policy): load, validate and save guardpm.policy.json`
