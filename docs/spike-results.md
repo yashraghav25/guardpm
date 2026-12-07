@@ -165,7 +165,7 @@ Evidence: [`spike/ci/results/run-1/`](../spike/ci/results/run-1/), with the diag
 - **The problem isn't nesting.** On 24.04 with the restriction active, an unconfined, unprivileged process *can* create a user namespace (`unshare -U` works). But AppArmor then puts it under the `unprivileged_userns` profile, which removes its capabilities inside the namespace.
 - bwrap's very first privileged step, configuring loopback in its new network namespace, is refused. Mounting would be refused too.
 - So **no bwrap sandbox of any depth works there without an AppArmor change.** The broker fallback (D13) wouldn't help, because it still needs one level of bwrap.
-- Ubuntu's documented remedy is an AppArmor profile that grants the specific program the `userns` permission. Run 2 tests exactly that: [`spike/ci/apparmor/guardpm-bwrap`](../spike/ci/apparmor/guardpm-bwrap), scoped to `/usr/bin/bwrap` and loaded with `apparmor_parser`. That's the only extra `sudo`, and it runs only in a separate `bwrap-profile` variant.
+- Ubuntu's documented remedy is an AppArmor profile that grants the specific program the `userns` permission. Run 2 tests exactly that: `guardpm-bwrap` (then at `spike/ci/apparmor/`; moved unchanged to [`packaging/apparmor/guardpm-bwrap`](../packaging/apparmor/guardpm-bwrap) in M4), scoped to `/usr/bin/bwrap` and loaded with `apparmor_parser`. That's the only extra `sudo`, and it runs only in a separate `bwrap-profile` variant.
 
 **Harness bugs found in run 1, all fixed before run 2:**
 - `diagnose.sh` reported failed steps as "ok": it checked the exit status of `tr` rather than bwrap. Its labels in run 1 are therefore wrong, but the error text it printed is accurate.

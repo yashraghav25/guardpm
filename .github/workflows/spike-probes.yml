@@ -1,6 +1,8 @@
 # M3 spike: run the M1 (npm) and M2 (sandbox) probes on GitHub-hosted runners
-# and keep the results as artifacts. Throwaway: the product CI workflow
-# arrives in M4. See docs/milestones.md, M3.
+# and keep the results as artifacts. The spike is finished (GO nested, see
+# docs/spike-results.md), so since M4 this runs only when started by hand,
+# e.g. to re-check npm behaviour after an npm major release (spec D1).
+# Product CI is .github/workflows/ci.yml.
 #
 # Rules for this workflow (spec D1, milestone M3):
 #   - sudo is used ONLY to apt-install bubblewrap, plus, in the one variant
@@ -10,8 +12,6 @@
 name: spike-probes
 
 on:
-  push:
-    branches: ["spike/**"]
   workflow_dispatch:
 
 permissions:
@@ -56,7 +56,7 @@ jobs:
       - name: "Experiment: AppArmor profile granting bwrap user namespaces"
         if: matrix.apparmor == 'bwrap-profile'
         run: |
-          sudo install -m 0644 spike/ci/apparmor/guardpm-bwrap /etc/apparmor.d/guardpm-bwrap
+          sudo install -m 0644 packaging/apparmor/guardpm-bwrap /etc/apparmor.d/guardpm-bwrap
           sudo apparmor_parser -r /etc/apparmor.d/guardpm-bwrap
 
       - name: Diagnose namespaces and AppArmor
