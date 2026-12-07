@@ -1,0 +1,11 @@
+{
+  "name": "runs-own-script",
+  "version": "1.0.0",
+  "scripts": {
+    "install": "./install.sh"
+  },
+  "guardpmFixture": {
+    "kind": "benign",
+    "purpose": "Runs a shell script it ships, directly. Needs execOwnFiles (spec D7, M2 T6)."
+  }
+}

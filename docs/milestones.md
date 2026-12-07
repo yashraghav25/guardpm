@@ -164,18 +164,20 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Review focus:** the fix-it messages, which are the first thing new users read.
 **Provisional commit:** `feat(doctor): check sandbox prerequisites with fix-it hints`
 
-### M5b — `sudo guardpm setup`
+### M5b — `sudo guardpm setup` ✅
+
+**Status:** done 2026-12-07 (commit 8cecd33). CI run 47851774767 is green. On ubuntu-24.04 the full cycle ran on the real restricted runner: setup installs, doctor passes, `--uninstall` removes, doctor fails with the AppArmor cause and the `sudo guardpm setup` fix, setup reinstalls (then is idempotent), doctor passes. On ubuntu-22.04 setup reports "not needed" and changes nothing.
 
 **Blocked by:** M5.
 **Delivers:** Ubuntu 23.10+/24.04+ users, and GitHub's `ubuntu-24.04` runner, can enable guardpm with one documented command (spec D18, U1).
 
-- [ ] The profile from `packaging/apparmor/guardpm-bwrap` is embedded in the binary (`go:embed`). The installed file is byte-for-byte the CI-tested profile, apart from the bwrap path if it differs.
-- [ ] Without root: refuse, and show the exact `sudo` command. The only command that accepts root.
-- [ ] Not needed (AppArmor off or restriction `0`): print "not needed" and change nothing
-- [ ] Needed: print the profile and the exact commands, write `/etc/apparmor.d/guardpm-bwrap`, run `apparmor_parser -r`, then tell the user to run `guardpm doctor` as their normal user. Running it again is harmless.
-- [ ] `--uninstall`: `apparmor_parser -R` and remove the file
-- [ ] bwrap isn't at `/usr/bin/bwrap`: the profile names the real path, with a "not tested on this path" note
-- [ ] Tests: unit tests for the decision logic with the system faked; a CI integration test on `ubuntu-24.04` running `sudo guardpm setup`, then `guardpm doctor` passing as the runner user, then `--uninstall`, then `doctor` showing the fix again. The CI workflow switches from `apparmor_parser` to `sudo ./guardpm setup`.
+- [x] The profile from `packaging/apparmor/guardpm-bwrap` is embedded in the binary (`go:embed`). The installed file is byte-for-byte the CI-tested profile, apart from the bwrap path if it differs.
+- [x] Without root: refuse, and show the exact `sudo` command. The only command that accepts root.
+- [x] Not needed (AppArmor off or restriction `0`): print "not needed" and change nothing
+- [x] Needed: print the profile and the exact commands, write `/etc/apparmor.d/guardpm-bwrap`, run `apparmor_parser -r`, then tell the user to run `guardpm doctor` as their normal user. Running it again is harmless.
+- [x] `--uninstall`: `apparmor_parser -R` and remove the file
+- [x] bwrap isn't at `/usr/bin/bwrap`: the profile names the real path, with a "not tested on this path" note
+- [x] Tests: unit tests for the decision logic with the system faked; a CI integration test on `ubuntu-24.04` running `sudo guardpm setup`, then `guardpm doctor` passing as the runner user, then `--uninstall`, then `doctor` showing the fix again. The CI workflow switches from `apparmor_parser` to `sudo ./guardpm setup`.
 
 **Review focus:** this is the only privileged code path. Check what it writes and runs, and that it can't be pointed at other files.
 **Provisional commit:** `feat(setup): install the bwrap AppArmor profile on restricted hosts`
@@ -185,11 +187,11 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Blocked by:** M4.
 **Delivers:** the test seam every later milestone uses.
 
-- [ ] Fixture package sources (spec, Testing Decisions): the benign set plus the hostile probes, each script writing a **marker file** to show what it managed to do. Reuse the M1 spike's approach (`record.js` markers, `npm pack --ignore-scripts`, a lockfile from `npm install --package-lock-only --ignore-scripts`), rewritten as test helpers. Never import from `spike/`.
-- [ ] A helper that packs fixtures into tarballs and builds fixture **projects** (`package.json` plus a lockfile generated with `npm install --package-lock-only --ignore-scripts`)
-- [ ] A loopback-only test HTTP server for fake download hosts and the exfiltration sink. It records every request it receives.
-- [ ] An end-to-end helper: run the built `guardpm` binary in a fixture project and capture the exit code, stdout/stderr, the JSON report (once it exists), the policy file and the markers
-- [ ] A smoke test proving a fixture project installs with plain `npm ci --ignore-scripts`
+- [x] Fixture package sources (spec, Testing Decisions): the benign set plus the hostile probes, each script writing a **marker file** to show what it managed to do. Reuse the M1 spike's approach (`record.js` markers, `npm pack --ignore-scripts`, a lockfile from `npm install --package-lock-only --ignore-scripts`), rewritten as test helpers. Never import from `spike/`.
+- [x] A helper that packs fixtures into tarballs and builds fixture **projects** (`package.json` plus a lockfile generated with `npm install --package-lock-only --ignore-scripts`)
+- [x] A loopback-only test HTTP server for fake download hosts and the exfiltration sink. It records every request it receives.
+- [x] An end-to-end helper: run the built `guardpm` binary in a fixture project and capture the exit code, stdout/stderr, the JSON report (once it exists), the policy file and the markers
+- [x] A smoke test proving a fixture project installs with plain `npm ci --ignore-scripts`
 
 **Review focus:** that the hostile fixtures can only ever send data to the loopback sink.
 **Provisional commit:** `test: add fixture packages, project builder and e2e harness`

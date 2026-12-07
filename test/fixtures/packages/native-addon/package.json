@@ -1,0 +1,9 @@
+{
+  "name": "native-addon",
+  "version": "1.0.0",
+  "main": "build/Release/addon.node",
+  "guardpmFixture": {
+    "kind": "benign",
+    "purpose": "Only a binding.gyp: npm runs an implicit `node-gyp rebuild` but the lockfile says hasInstallScript false (M1 finding). Needs buildTools (spec D4, D7)."
+  }
+}

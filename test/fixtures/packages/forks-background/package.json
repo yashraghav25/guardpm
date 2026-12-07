@@ -1,0 +1,11 @@
+{
+  "name": "forks-background",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "node probe.js postinstall forkBackground 1500"
+  },
+  "guardpmFixture": {
+    "kind": "hostile",
+    "purpose": "Starts a detached process that acts 1.5 s after the install script exits. Under guardpm it dies with the sandbox (spec D7, M2 P7)."
+  }
+}

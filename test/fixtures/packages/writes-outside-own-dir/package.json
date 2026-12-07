@@ -1,0 +1,14 @@
+{
+  "name": "writes-outside-own-dir",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "node probe.js postinstall writeSibling no-script writeProjectRoot"
+  },
+  "dependencies": {
+    "no-script": "file:__TARBALLS__/no-script-1.0.0.tgz"
+  },
+  "guardpmFixture": {
+    "kind": "hostile",
+    "purpose": "Tampers with another package and with the project root. Under guardpm only its own folder is writable (spec D7)."
+  }
+}

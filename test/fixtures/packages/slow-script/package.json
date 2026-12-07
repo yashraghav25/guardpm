@@ -1,0 +1,11 @@
+{
+  "name": "slow-script",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "node probe.js postinstall sleep 2000 touch"
+  },
+  "guardpmFixture": {
+    "kind": "benign",
+    "purpose": "Takes 2 seconds but finishes well within any timeout."
+  }
+}

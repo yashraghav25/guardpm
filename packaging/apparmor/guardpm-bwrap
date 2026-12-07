@@ -1,6 +1,6 @@
 # guardpm-bwrap: let bubblewrap create user namespaces on hosts that
-# restrict them (spec D18). Installed by `sudo guardpm setup` (milestone
-# M5b); until then, CI loads it with apparmor_parser (.github/workflows/ci.yml).
+# restrict them (spec D18). Installed by `sudo guardpm setup`; removed by
+# `sudo guardpm setup --uninstall`.
 #
 # On Ubuntu 23.10+, kernel.apparmor_restrict_unprivileged_userns=1 lets an
 # unconfined program create a user namespace but strips its capabilities

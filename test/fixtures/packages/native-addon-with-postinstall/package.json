@@ -1,0 +1,12 @@
+{
+  "name": "native-addon-with-postinstall",
+  "version": "1.0.0",
+  "main": "build/Release/addon.node",
+  "scripts": {
+    "postinstall": "node probe.js postinstall touch"
+  },
+  "guardpmFixture": {
+    "kind": "benign",
+    "purpose": "binding.gyp plus a postinstall: with no install/preinstall script, npm still adds the implicit node-gyp step (spec D4 rule)."
+  }
+}

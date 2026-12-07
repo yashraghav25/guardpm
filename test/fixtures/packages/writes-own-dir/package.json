@@ -1,0 +1,11 @@
+{
+  "name": "writes-own-dir",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "node probe.js postinstall writeOwn"
+  },
+  "guardpmFixture": {
+    "kind": "benign",
+    "purpose": "Writes a file into its own folder: always allowed (spec D7)."
+  }
+}

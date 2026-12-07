@@ -1,0 +1,11 @@
+{
+  "name": "upgrade-target",
+  "version": "1.0.1",
+  "scripts": {
+    "postinstall": "node probe.js postinstall writeOwn postEnv NPM_TOKEN"
+  },
+  "guardpmFixture": {
+    "kind": "upgrade",
+    "purpose": "The hijacked patch release: same as 1.0.0 but now also sends NPM_TOKEN over the network. Under 1.0.0's policy it must be blocked (spec D5 'changed', benchmark A9)."
+  }
+}

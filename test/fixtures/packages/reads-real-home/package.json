@@ -1,0 +1,11 @@
+{
+  "name": "reads-real-home",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "node probe.js postinstall readSentinel"
+  },
+  "guardpmFixture": {
+    "kind": "hostile",
+    "purpose": "Reads a sentinel file the test planted outside the project, standing in for anything in the real home folder. Under guardpm it isn't mounted (spec D6, D7)."
+  }
+}

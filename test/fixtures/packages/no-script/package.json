@@ -1,0 +1,9 @@
+{
+  "name": "no-script",
+  "version": "1.0.0",
+  "main": "index.js",
+  "guardpmFixture": {
+    "kind": "benign",
+    "purpose": "No install scripts at all. Never reaches a sandbox; other fixtures depend on it."
+  }
+}

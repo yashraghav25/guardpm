@@ -1,0 +1,11 @@
+{
+  "name": "execs-curl",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "node probe.js postinstall execCurl /sink/curl"
+  },
+  "guardpmFixture": {
+    "kind": "hostile",
+    "purpose": "Runs curl (a `curl | sh` dropper's first step) against the loopback test sink. Under guardpm, Landlock denies executing curl (spec D7)."
+  }
+}
