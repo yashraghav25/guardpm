@@ -4,10 +4,19 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 
 	"github.com/yashraghav25/guardpm/internal/cli"
+	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
 
 func main() {
-	os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
+	args := os.Args[1:]
+	// Inside the outer sandbox, npm's script shell is a symlink to this
+	// binary named guardpm-shim, and npm calls it as `guardpm-shim -c
+	// <script>` with no room for a subcommand.
+	if filepath.Base(os.Args[0]) == sandbox.ShimName {
+		args = append([]string{"__shim"}, args...)
+	}
+	os.Exit(cli.Run(args, os.Stdout, os.Stderr))
 }

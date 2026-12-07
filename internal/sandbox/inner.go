@@ -63,28 +63,8 @@ func (in Inner) Args() ([]string, error) {
 	if in.Hardening {
 		a = append(a, "--disable-userns") // scripts can't build their own sandboxes (M2 T3)
 	}
-	a = append(a,
-		"--die-with-parent", // nothing outlives guardpm
-		"--new-session",     // no keystroke injection into the terminal (TIOCSTI)
-		"--clearenv",        // start from an empty environment (D9)
-		// System programs and libraries, read-only.
-		"--ro-bind", "/usr", "/usr",
-		"--symlink", "usr/bin", "/bin",
-		"--symlink", "usr/sbin", "/sbin",
-		"--symlink", "usr/lib", "/lib",
-		"--symlink", "usr/lib64", "/lib64",
-		// CA certificates, wherever this distribution keeps them.
-		"--ro-bind-try", "/etc/ssl", "/etc/ssl",
-		"--ro-bind-try", "/etc/ca-certificates", "/etc/ca-certificates",
-		"--ro-bind-try", "/etc/pki", "/etc/pki",
-		// Fresh /proc and /dev, and a private, empty /tmp.
-		"--proc", "/proc",
-		"--dev", "/dev",
-		"--tmpfs", "/tmp",
-	)
-	if prefix := filepath.Dir(in.NodeDir); !under(prefix, "/usr") {
-		a = append(a, "--ro-bind", prefix, prefix) // e.g. /opt/hostedtoolcache/node/26.14.0/x64
-	}
+	a = append(a, lifetimeFlags...)
+	a = append(a, systemView(in.NodeDir)...)
 	a = append(a,
 		"--ro-bind", in.Self, InsideSelf,
 		"--ro-bind", in.NodeModules, in.NodeModules,
@@ -149,6 +129,41 @@ func (in Inner) validate() error {
 		}
 	}
 	return nil
+}
+
+// lifetimeFlags are shared by both sandboxes.
+var lifetimeFlags = []string{
+	"--die-with-parent", // nothing outlives guardpm
+	"--new-session",     // no keystroke injection into the terminal (TIOCSTI)
+	"--clearenv",        // start from an empty environment (D9)
+}
+
+// systemView is what both sandboxes see of the system: programs and
+// libraries, CA certificates and the node installation, all read-only, plus
+// fresh /proc and /dev and a private, empty /tmp.
+func systemView(nodeDir string) []string {
+	a := []string{
+		"--ro-bind", "/usr", "/usr",
+		"--symlink", "usr/bin", "/bin",
+		"--symlink", "usr/sbin", "/sbin",
+		"--symlink", "usr/lib", "/lib",
+		"--symlink", "usr/lib64", "/lib64",
+		// Debian/Ubuntu/RHEL route cc, c++, awk… through these symlinks;
+		// without them those tools are dangling links (found in M12: node-gyp
+		// failed with "cc: No such file or directory"). Symlinks only.
+		"--ro-bind-try", "/etc/alternatives", "/etc/alternatives",
+		// CA certificates, wherever this distribution keeps them.
+		"--ro-bind-try", "/etc/ssl", "/etc/ssl",
+		"--ro-bind-try", "/etc/ca-certificates", "/etc/ca-certificates",
+		"--ro-bind-try", "/etc/pki", "/etc/pki",
+		"--proc", "/proc",
+		"--dev", "/dev",
+		"--tmpfs", "/tmp",
+	}
+	if prefix := filepath.Dir(nodeDir); !under(prefix, "/usr") {
+		a = append(a, "--ro-bind", prefix, prefix) // e.g. /opt/hostedtoolcache/node/26.14.0/x64
+	}
+	return a
 }
 
 // under reports whether p is dir or inside it.

@@ -272,17 +272,19 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 
 ## Sandbox core (M11–M14)
 
-### M11 — Inner sandbox
+### M11 — Inner sandbox ✅
+
+**Status:** done 2026-12-07 (commit 17eef6e). CI run 47878274128 is green. On both runners the hostile fixtures run directly inside the inner sandbox are contained: home, /mnt, other packages, background processes and the time bomb. On ubuntu-22.04 it degrades without --disable-userns (U2). Beyond the spike: the sandbox root is remounted read-only, so only the package folder and /tmp are writable. Mutation-checked: a writable node_modules fails the unit and end-to-end tests.
 
 **Blocked by:** M6.
 **Delivers:** a script can run inside the inner sandbox directly, without npm, with the D7 filesystem view and the D9 clean environment. No Landlock, network or decoys yet.
 
-- [ ] The `sandbox` module turns permissions and paths into bwrap arguments (pure, unit-tested)
-- [ ] The internal `__exec` helper. For now it only sets up the environment and runs `sh -c`.
-- [ ] Timeout with whole-sandbox kill, and `--die-with-parent`
-- [ ] Integration property tests with hostile probes run **directly in the sandbox**: `reads-real-home`, `reads-mnt` and `writes-outside-own-dir` fail; `writes-own-dir` and `reads-own-deps` succeed; `forks-background` leaves no process behind; `exceeds-timeout` is killed
-- [ ] The inner sandbox uses `--unshare-user --disable-userns` (spec D7, M2 T3). A probe script that tries `unshare -U` or starts its own `bwrap` fails. With bubblewrap older than 0.8.0 the flag is left out and a warning is recorded for the report (D18, U2). An integration test on `ubuntu-22.04` covers this path.
-- [ ] Reuse the M2 spike's mount layout (`spike/sandbox-probes/sandbox.go`) as the reference, rewritten as product code. Never import from `spike/`.
+- [x] The `sandbox` module turns permissions and paths into bwrap arguments (pure, unit-tested)
+- [x] The internal `__exec` helper. For now it only sets up the environment and runs `sh -c`.
+- [x] Timeout with whole-sandbox kill, and `--die-with-parent`
+- [x] Integration property tests with hostile probes run **directly in the sandbox**: `reads-real-home`, `reads-mnt` and `writes-outside-own-dir` fail; `writes-own-dir` and `reads-own-deps` succeed; `forks-background` leaves no process behind; `exceeds-timeout` is killed
+- [x] The inner sandbox uses `--unshare-user --disable-userns` (spec D7, M2 T3). A probe script that tries `unshare -U` or starts its own `bwrap` fails. With bubblewrap older than 0.8.0 the flag is left out and a warning is recorded for the report (D18, U2). An integration test on `ubuntu-22.04` covers this path.
+- [x] Reuse the M2 spike's mount layout (`spike/sandbox-probes/sandbox.go`) as the reference, rewritten as product code. Never import from `spike/`.
 
 **Review focus:** the mount list. Anything mounted is visible to malware.
 **Provisional commit:** `feat(sandbox): run scripts in an inner bwrap sandbox`

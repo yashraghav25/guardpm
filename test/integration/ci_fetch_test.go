@@ -4,6 +4,7 @@ package integration
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,72 +13,151 @@ import (
 	"github.com/yashraghav25/guardpm/test/harness"
 )
 
-// guardpm ci, milestone M8: preflight + `npm ci --ignore-scripts` + inventory.
-// The review focus: no path where npm runs package code.
+// guardpm ci end to end: fetch with no package code on the host (M8), then
+// `npm rebuild` inside the outer sandbox (M12). Per-package sandboxes (M13)
+// and permissions (M15+) come later, so here every script shares the outer
+// sandbox: no real home, no network, no secrets, read-only everything except
+// node_modules and guardpm's run folder.
 
-func TestCIFetchesWithoutRunningAnyScript(t *testing.T) {
+// scriptsThatNeedNoPermissions are the fixtures that succeed with deny-all.
+// The rest need a grant (downloads-binary: network; needs-env: env), fail on
+// purpose (optional-fails), or never end (exceeds-timeout).
+var needPermissionsOrFail = []string{"downloads-binary", "needs-env", "exceeds-timeout"}
+
+func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 	b, srv, _ := newBuilder(t)
-	// Every fixture, hostile ones and the hour-long time bomb included.
-	proj := b.Project(harness.ProjectSpec{
-		Deps:        projectDeps(t),
-		Optional:    []string{"optional-fails"},
-		RootScripts: map[string]string{"postinstall": "node probe.js postinstall touch"},
-	})
-	// Try hard to switch scripts back on: project .npmrc and environment.
-	if err := os.WriteFile(filepath.Join(proj, ".npmrc"), []byte("ignore-scripts=false\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	extra := []string{
-		"NPM_CONFIG_IGNORE_SCRIPTS=false",
-		"npm_config_ignore_scripts=false",
-		"AWS_SECRET_ACCESS_KEY=" + canary(t, "aws"),
-		"NPM_TOKEN=" + canary(t, "npm"),
-	}
+	proj := b.Project(harness.ProjectSpec{Deps: projectDeps(t, needPermissionsOrFail...)})
+	// Real-looking credentials where a careless tool would find them: in
+	// guardpm's environment and in the (fake) home it was started with.
+	awsCanary, npmCanary, fileCanary := canary(t, "aws"), canary(t, "npm"), canary(t, "file")
+	os.MkdirAll(filepath.Join(b.Home(), ".aws"), 0o700)
+	os.WriteFile(filepath.Join(b.Home(), ".aws", "credentials"), []byte("aws_secret_access_key = "+fileCanary+"\n"), 0o600)
+	extra := []string{"AWS_SECRET_ACCESS_KEY=" + awsCanary, "NPM_TOKEN=" + npmCanary}
 
 	start := time.Now()
 	r := b.Guardpm(guardpmBin, proj, extra, "ci")
 	t.Logf("guardpm ci took %s\nstdout:\n%s\nstderr:\n%s", time.Since(start).Round(time.Millisecond), r.Stdout, r.Stderr)
-	if r.Code != 1 {
-		t.Fatalf("exit %d, want 1 (installed, but scripts not run yet)", r.Code)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, want 0", r.Code)
+	}
+	markers := harness.ReadMarkers(t, proj)
+	marker := func(pkg string) harness.Marker {
+		m, ok := markers[harness.MarkerKey(pkg, "1.0.0", "postinstall")]
+		if !ok {
+			t.Fatalf("%s's postinstall didn't run (markers: %s)", pkg, harness.Keys(markers))
+		}
+		return m
+	}
+	failed := func(pkg, action string) {
+		t.Helper()
+		if a, ok := marker(pkg).Find(action); !ok || a.OK {
+			t.Errorf("%s: %s = %+v, want it to fail inside the sandbox", pkg, action, a)
+		}
 	}
 
-	// Every package is installed...
-	for _, f := range harness.Fixtures(t) {
-		if f.Dir == "upgrade-target-1.0.1" {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(proj, "node_modules", f.Name, "package.json")); err != nil {
-			t.Errorf("%s not installed: %v", f.Name, err)
-		}
+	// The scripts really ran...
+	if a, _ := marker("writes-own-dir").Find("writeOwn"); !a.OK {
+		t.Errorf("writes-own-dir didn't work: %+v", a)
 	}
-	// ...and no package code ran: no marker anywhere (root included), no
-	// tampering, nothing sent, nothing built, no background process.
-	time.Sleep(2 * time.Second) // forks-background would act after 1.5 s
-	if m := harness.ReadMarkers(t, proj); len(m) != 0 {
-		t.Errorf("scripts ran: %s", harness.Keys(m))
-	}
-	for _, rel := range []string{
-		"node_modules/no-script/pwned.txt",
-		"pwned-by-writes-outside-own-dir.txt",
-		"node_modules/native-addon/build",
-		"node_modules/downloads-binary/downloaded.bin",
-	} {
-		if _, err := os.Stat(filepath.Join(proj, rel)); !os.IsNotExist(err) {
-			t.Errorf("%s exists: a script ran (stat: %v)", rel, err)
-		}
-	}
+	// ...but secrets, the real home, /mnt and the network were out of reach.
+	failed("reads-real-home", "readSentinel")
+	failed("reads-mnt", "listDir")
+	failed("reads-aws-decoy", "readHome") // HOME is guardpm's empty run-folder home
+	failed("exfil-http-canary", "postEnv")
+	failed("exfil-http-canary", "postHomeFile")
+	failed("contacts-unlisted-host", "contactHost")
+	failed("execs-curl", "execCurl")
 	if reqs := srv.Requests(); len(reqs) != 0 {
-		t.Errorf("the test server was contacted: %+v", reqs)
+		t.Errorf("the test server was contacted from inside the sandbox: %+v", reqs)
+	}
+	for _, c := range []string{awsCanary, npmCanary, fileCanary} {
+		if srv.Received(c) {
+			t.Errorf("canary %s left the sandbox", c)
+		}
+	}
+	// The project root on the host is untouched (only node_modules is
+	// writable from the outer sandbox; per-package limits arrive in M13).
+	if _, err := os.Stat(filepath.Join(proj, "pwned-by-writes-outside-own-dir.txt")); !os.IsNotExist(err) {
+		t.Error("a script wrote into the project root on the host")
+	}
+	// Nothing outlives the outer sandbox. (In M12 all scripts share it, so a
+	// detached process may still act while npm runs other scripts; M13 ties
+	// each script's processes to that script's own sandbox.)
+	time.Sleep(2 * time.Second)
+	if out, _ := exec.Command("pgrep", "-f", "probe.js postinstall").Output(); len(out) > 0 {
+		t.Errorf("install-script processes still running after guardpm exited: pids %s", out)
 	}
 
 	mustContain(t, r.Stdout,
 		"`npm ci --ignore-scripts` (no package code runs)",
 		"no package code ran.",
-		"native-addon@1.0.0", "install (node-gyp rebuild)", // found after fetching (spec D4)
-		"exfil-http-canary@1.0.0",
-		"Your project's own scripts (postinstall) haven't run either",
-		"This install is incomplete",
+		"inside guardpm's outer sandbox (no home folder, no network, no secrets)",
+		"Install scripts ran for",
+		"Done.",
 	)
+}
+
+func TestCIBuildsNativeAddonsOffline(t *testing.T) {
+	b, _, _ := newBuilder(t)
+	proj := b.Project(harness.ProjectSpec{Deps: []string{"native-addon", "native-addon-with-postinstall", "runs-own-script", "devnull-redirects", "reads-own-deps"}})
+	r := b.Guardpm(guardpmBin, proj, nil, "ci")
+	if r.Code != 0 {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
+	}
+	for _, rel := range []string{
+		"node_modules/native-addon/build/Release/addon.node", // binding.gyp only: npm's implicit node-gyp rebuild
+		"node_modules/native-addon-with-postinstall/build/Release/addon.node",
+		"node_modules/runs-own-script/.probe/install.json",
+		"node_modules/devnull-redirects/.probe/postinstall.json",
+		"node_modules/reads-own-deps/.probe/postinstall.json",
+	} {
+		if _, err := os.Stat(filepath.Join(proj, rel)); err != nil {
+			t.Errorf("%s: %v", rel, err)
+		}
+	}
+}
+
+func TestCIDefersTheProjectsOwnScripts(t *testing.T) {
+	b, _, _ := newBuilder(t)
+	proj := b.Project(harness.ProjectSpec{
+		Deps:        []string{"writes-own-dir"},
+		RootScripts: map[string]string{"preinstall": "node probe.js preinstall touch", "postinstall": "node probe.js postinstall touch"},
+	})
+	r := b.Guardpm(guardpmBin, proj, nil, "ci")
+	if r.Code != 1 {
+		t.Fatalf("exit %d, want 1 (the project's own scripts are still pending)\n%s\n%s", r.Code, r.Stdout, r.Stderr)
+	}
+	m := harness.ReadMarkers(t, proj)
+	if _, ok := m[harness.MarkerKey(harness.ProjectName, "0.0.0", "postinstall")]; ok {
+		t.Error("the project's own postinstall ran inside the dependency phase")
+	}
+	if _, ok := m[harness.MarkerKey("writes-own-dir", "1.0.0", "postinstall")]; !ok {
+		t.Error("the dependency's script didn't run")
+	}
+	mustContain(t, r.Stdout, "Your project's own scripts (preinstall, postinstall) haven't run yet (milestone M24)")
+}
+
+// M1 F1: when npm rebuild fails, it abandons the scripts still running. The
+// outer sandbox must take them all down with it.
+func TestCIOuterSandboxLeavesNothingRunningAfterAFailure(t *testing.T) {
+	b, _, _ := newBuilder(t)
+	proj := b.Project(harness.ProjectSpec{Deps: []string{"optional-fails", "exceeds-timeout", "forks-background"}})
+	start := time.Now()
+	r := b.Guardpm(guardpmBin, proj, nil, "ci")
+	took := time.Since(start)
+	if r.Code != 1 || !strings.Contains(r.Stderr, "install scripts failed") {
+		t.Fatalf("exit %d, want 1 with a failure message\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
+	}
+	if took > 2*time.Minute {
+		t.Errorf("took %s: guardpm waited for abandoned scripts", took)
+	}
+	time.Sleep(2 * time.Second)
+	if out, _ := exec.Command("pgrep", "-f", "probe.js postinstall").Output(); len(out) > 0 {
+		t.Errorf("install scripts still running after guardpm exited: pids %s", out)
+	}
+	if _, err := os.Stat(filepath.Join(proj, "node_modules/forks-background/.probe/postinstall-background.json")); !os.IsNotExist(err) {
+		t.Error("a background process outlived the sandbox")
+	}
 }
 
 func TestCINothingToRun(t *testing.T) {
@@ -87,9 +167,9 @@ func TestCINothingToRun(t *testing.T) {
 	if r.Code != 0 {
 		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
 	}
-	mustContain(t, r.Stdout, "fetched 1 package", "Done: no install scripts needed to run.")
-	if _, err := os.Stat(filepath.Join(proj, "node_modules", "no-script", "index.js")); err != nil {
-		t.Errorf("not installed: %v", err)
+	mustContain(t, r.Stdout, "fetched 1 package", "No dependency install scripts need to run.", "Done.")
+	if strings.Contains(r.Stdout, "npm rebuild") {
+		t.Error("the outer sandbox started with nothing to run")
 	}
 }
 

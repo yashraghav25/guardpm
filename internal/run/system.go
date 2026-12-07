@@ -7,19 +7,54 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/yashraghav25/guardpm/internal/doctor"
+	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
+
+// outerTimeout bounds the whole `npm rebuild`. Each script also gets its own
+// limit once scripts run in their own sandboxes (spec D7, M13/M25).
+const outerTimeout = 2 * time.Hour
 
 // System wires a run to the real machine, for the project in dir.
 func System(dir string) Env {
-	return Env{
-		FS:      func() fs.FS { return os.DirFS(dir) },
-		Lstat:   func(name string) (fs.FileInfo, error) { return os.Lstat(filepath.Join(dir, name)) },
-		Doctor:  func() doctor.Report { return doctor.Check(doctor.NewHost()) },
-		Npm:     npmRunner(dir),
-		Environ: os.Environ(),
+	e := Env{
+		FS:         func() fs.FS { return os.DirFS(dir) },
+		Lstat:      func(name string) (fs.FileInfo, error) { return os.Lstat(filepath.Join(dir, name)) },
+		Doctor:     func() doctor.Report { return doctor.Check(doctor.NewHost()) },
+		Npm:        npmRunner(dir),
+		Environ:    os.Environ(),
+		ProjectDir: dir,
+		Outer:      runOuter,
 	}
+	if self, err := os.Executable(); err == nil {
+		if real, err := filepath.EvalSymlinks(self); err == nil {
+			e.Self = real
+		}
+	}
+	// doctor has already checked node; if it's missing, the sandbox refuses
+	// the empty path with a clear error.
+	if node, err := exec.LookPath("node"); err == nil {
+		if real, err := filepath.EvalSymlinks(node); err == nil {
+			e.NodeDir = filepath.Dir(real)
+			_, err := os.Stat(filepath.Join(filepath.Dir(e.NodeDir), "include", "node", "node.h"))
+			e.NodeHeaders = err == nil
+		}
+	}
+	return e
+}
+
+func runOuter(o sandbox.Outer, stdout, stderr io.Writer) (sandbox.Result, error) {
+	bwrap, err := exec.LookPath("bwrap")
+	if err != nil {
+		return sandbox.Result{}, errors.New("bubblewrap (bwrap) isn't installed")
+	}
+	args, err := o.Args()
+	if err != nil {
+		return sandbox.Result{}, err
+	}
+	return sandbox.Run(bwrap, args, outerTimeout, stdout, stderr)
 }
 
 // npmRunner runs npm in dir, streaming its output.

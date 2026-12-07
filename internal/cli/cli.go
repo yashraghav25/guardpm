@@ -57,6 +57,8 @@ func Run(args []string, stdout, stderr io.Writer) (code int) {
 		return ExitOK
 	case "__exec": // hidden: runs inside sandboxes, never listed in help
 		return runExec(rest, stdout, stderr)
+	case "__shim": // hidden: npm's script shell inside the outer sandbox
+		return runShim(rest, stdout, stderr)
 	}
 	for _, c := range commands {
 		if c.name == name {

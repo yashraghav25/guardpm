@@ -2,8 +2,11 @@ package run
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yashraghav25/guardpm/internal/doctor"
+	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
 
 // ---- a fake project + machine ------------------------------------------------------
@@ -26,8 +30,14 @@ type fakeEnv struct {
 	report        doctor.Report
 	npmExit       int
 	npmErr        error
-	calls         []npmCall
+	calls         []npmCall // host npm calls
 	environ       []string
+	tempDir       string
+
+	outerResult sandbox.Result
+	outerErr    error
+	outers      []sandbox.Outer   // outer sandboxes started
+	runDirSeen  map[string][]byte // run folder contents while the sandbox ran
 }
 
 func newFake() *fakeEnv {
@@ -96,14 +106,39 @@ func (f *fakeEnv) env() Env {
 			}
 			return f.npmExit, f.npmErr
 		},
-		Environ: f.environ,
+		Environ:     f.environ,
+		ProjectDir:  "/home/dev/app",
+		Self:        "/usr/local/bin/guardpm",
+		NodeDir:     "/usr/local/bin",
+		NodeHeaders: true,
+		TempDir:     f.tempDir,
+		Outer: func(o sandbox.Outer, stdout, stderr io.Writer) (sandbox.Result, error) {
+			f.outers = append(f.outers, o)
+			f.runDirSeen = map[string][]byte{}
+			filepath.WalkDir(o.RunDir, func(p string, d fs.DirEntry, err error) error {
+				if err == nil {
+					rel, _ := filepath.Rel(o.RunDir, p)
+					data, _ := os.ReadFile(p)
+					f.runDirSeen[rel] = data
+				}
+				return nil
+			})
+			if _, err := o.Args(); err != nil {
+				return sandbox.Result{}, err
+			}
+			return f.outerResult, f.outerErr
+		},
 	}
 }
 
 func (f *fakeEnv) run(t *testing.T) (Outcome, string, string) {
 	t.Helper()
+	f.tempDir = t.TempDir()
 	var out, errb strings.Builder
 	o := CI(f.env(), &out, &errb)
+	if entries, _ := os.ReadDir(f.tempDir); len(entries) != 0 {
+		t.Errorf("the run folder wasn't removed: %v", entries)
+	}
 	// The M8 review focus: no npm call may ever run package code.
 	for _, c := range f.calls {
 		assertNoScripts(t, c)
@@ -133,14 +168,15 @@ func assertNoScripts(t *testing.T, c npmCall) {
 
 // ---- tests ---------------------------------------------------------------------------
 
-func TestFetchThenReportPendingScripts(t *testing.T) {
-	f := newFake()
+// scripted is a project whose install scripts must run: esbuild (lockfile
+// flag) and addon (binding.gyp only, invisible before fetching).
+func scripted(f *fakeEnv, rootScripts map[string]string) {
 	f.lock(
-		map[string]any{"name": "app", "scripts": map[string]string{"prepare": "husky"}},
+		map[string]any{"name": "app", "scripts": rootScripts},
 		map[string]map[string]any{
 			"node_modules/plain":   {"version": "1.0.0"},
 			"node_modules/esbuild": {"version": "0.25.0", "hasInstallScript": true},
-			"node_modules/addon":   {"version": "1.0.0"}, // binding.gyp only: invisible before fetch
+			"node_modules/addon":   {"version": "1.0.0"},
 		},
 		map[string]map[string]any{
 			"node_modules/plain":   {"name": "plain", "version": "1.0.0"},
@@ -148,26 +184,103 @@ func TestFetchThenReportPendingScripts(t *testing.T) {
 			"node_modules/addon":   {"name": "addon", "version": "1.0.0", "binding.gyp": true},
 		},
 	)
+}
+
+func TestFetchThenRebuildInTheOuterSandbox(t *testing.T) {
+	f := newFake()
+	scripted(f, nil)
 	o, out, errOut := f.run(t)
-	if o != Incomplete {
-		t.Fatalf("outcome %v, want Incomplete; stderr: %s", o, errOut)
+	if o != OK {
+		t.Fatalf("outcome %v, want OK; stderr: %s", o, errOut)
 	}
 	if len(f.calls) != 1 || !slices.Equal(f.calls[0].args, []string{"ci", "--ignore-scripts"}) {
-		t.Errorf("npm calls = %+v, want exactly `npm ci --ignore-scripts`", f.calls)
+		t.Errorf("host npm calls = %+v, want exactly `npm ci --ignore-scripts`", f.calls)
 	}
+	if len(f.outers) != 1 {
+		t.Fatalf("outer sandbox started %d times, want once", len(f.outers))
+	}
+	ob := f.outers[0]
+
+	// The one npm that runs scripts: inside the sandbox, through the shim,
+	// with npm's own allowScripts gate out of the way (spec D16).
+	if !slices.Equal(ob.Command, []string{"npm", "rebuild", "--script-shell=" + sandbox.ShimPath, "--dangerously-allow-all-scripts"}) {
+		t.Errorf("command = %v", ob.Command)
+	}
+	if slices.Contains(ob.Command, "--ignore-scripts") {
+		t.Error("the rebuild must run scripts")
+	}
+	if ob.ProjectDir != "/home/dev/app" || ob.Self != "/usr/local/bin/guardpm" || ob.NodeDir != "/usr/local/bin" {
+		t.Errorf("outer = %+v", ob)
+	}
+	// npm inside uses guardpm's config and cache, not the user's, and local
+	// headers for native addons (spec D6).
+	want := map[string]string{
+		"npm_config_userconfig": filepath.Join(ob.RunDir, "npmrc"),
+		"npm_config_cache":      filepath.Join(ob.RunDir, "npm-cache"),
+		"npm_config_nodedir":    "/usr/local",
+	}
+	for k, v := range want {
+		if ob.Env[k] != v {
+			t.Errorf("env %s = %q, want %q", k, ob.Env[k], v)
+		}
+	}
+	// The run folder existed with its files while npm ran, and is gone now.
+	for _, name := range []string{"npmrc", "passwd", "group", "home", "npm-cache"} {
+		if _, ok := f.runDirSeen[name]; !ok {
+			t.Errorf("run folder lacked %s while the sandbox ran", name)
+		}
+	}
+	if !strings.HasPrefix(string(f.runDirSeen["passwd"]), "guardpm:x:") || strings.Count(string(f.runDirSeen["passwd"]), "\n") != 1 {
+		t.Errorf("passwd = %q, want a single guardpm entry", f.runDirSeen["passwd"])
+	}
+	if strings.Contains(string(f.runDirSeen["npmrc"]), "authToken") {
+		t.Error("npm config in the sandbox must carry no credentials")
+	}
+
 	for _, s := range []string{
-		"fetching packages with `npm ci --ignore-scripts` (no package code runs)",
-		"added N packages", // npm's own output is shown
 		"fetched 3 packages; no package code ran.",
-		"2 packages have install scripts",
-		"esbuild@0.25.0", "postinstall",
-		"addon@1.0.0", "install (node-gyp rebuild)", // found only after fetching (spec D4)
-		"Your project's own scripts (prepare) haven't run either",
-		"This install is incomplete",
+		"running the install scripts of 2 packages with `npm rebuild --script-shell=" + sandbox.ShimPath + " --dangerously-allow-all-scripts`",
+		"inside guardpm's outer sandbox (no home folder, no network, no secrets)",
+		"Install scripts ran for 2 packages, inside guardpm's outer sandbox.",
+		"Done.",
 	} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output doesn't contain %q:\n%s", s, out)
 		}
+	}
+}
+
+func TestProjectScriptsLeaveTheInstallIncomplete(t *testing.T) {
+	f := newFake()
+	scripted(f, map[string]string{"prepare": "husky"})
+	o, out, _ := f.run(t)
+	if o != Incomplete || !strings.Contains(out, "Your project's own scripts (prepare) haven't run yet (milestone M24)") {
+		t.Errorf("outcome %v, output:\n%s", o, out)
+	}
+}
+
+func TestRebuildFailures(t *testing.T) {
+	tests := []struct {
+		name    string
+		result  sandbox.Result
+		err     error
+		want    Outcome
+		message string
+	}{
+		{"a script failed", sandbox.Result{ExitCode: 1}, nil, Incomplete, "`npm rebuild` exited with 1"},
+		{"timed out", sandbox.Result{ExitCode: -1, TimedOut: true, Duration: 2 * time.Hour}, nil, Incomplete, "were stopped after 2h0m0s"},
+		{"sandbox couldn't start", sandbox.Result{}, errors.New("bwrap missing"), EnvError, "couldn't start the outer sandbox: bwrap missing"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake()
+			scripted(f, nil)
+			f.outerResult, f.outerErr = tt.result, tt.err
+			o, _, errOut := f.run(t)
+			if o != tt.want || !strings.Contains(errOut, tt.message) {
+				t.Errorf("outcome %v, stderr:\n%s", o, errOut)
+			}
+		})
 	}
 }
 
@@ -177,8 +290,11 @@ func TestNothingToRunIsOK(t *testing.T) {
 		map[string]map[string]any{"node_modules/plain": {"version": "1.0.0"}},
 		map[string]map[string]any{"node_modules/plain": {"name": "plain", "version": "1.0.0"}})
 	o, out, _ := f.run(t)
-	if o != OK || !strings.Contains(out, "Done: no install scripts needed to run.") {
+	if o != OK || !strings.Contains(out, "No dependency install scripts need to run.") || !strings.Contains(out, "Done.") {
 		t.Errorf("outcome %v, output:\n%s", o, out)
+	}
+	if len(f.outers) != 0 {
+		t.Error("the outer sandbox started with nothing to run")
 	}
 }
 
