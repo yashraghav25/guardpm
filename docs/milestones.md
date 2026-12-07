@@ -182,7 +182,9 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Review focus:** this is the only privileged code path. Check what it writes and runs, and that it can't be pointed at other files.
 **Provisional commit:** `feat(setup): install the bwrap AppArmor profile on restricted hosts`
 
-### M6 — Test fixtures and end-to-end harness
+### M6 — Test fixtures and end-to-end harness ✅
+
+**Status:** done 2026-12-07 (commit 5b4b528). CI run 47860445500 is green on both runners: --ignore-scripts smoke, the unsandboxed positive control (every fixture does what it claims, all canaries reach the loopback sink) and the probe's loopback guard. 23 fixtures: 11 benign, 10 hostile, plus an upgrade pair.
 
 **Blocked by:** M4.
 **Delivers:** the test seam every later milestone uses.

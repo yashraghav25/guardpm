@@ -196,7 +196,14 @@ your machine (host)
   The second rule is needed because M1 showed npm 11.21.3 writes `hasInstallScript: false` for `binding.gyp`-only packages, yet still runs their `node-gyp rebuild` (event `install`) through the script shell.
 - An entry marked `optional: true` in the lockfile is recorded as optional (D17).
 - The same package name can appear several times at different paths and versions. Each install path is a separate inventory item.
-- Out-of-scope dependency sources make guardpm refuse to run: git dependencies, remote tarball URLs, `file:` links outside the project, and workspaces (D14). There is one exception: `file:` tarballs inside the project are allowed for guardpm's own test fixtures. This is a deliberate test seam.
+- **Out-of-scope dependency sources make guardpm refuse to run (D14):**
+  - git dependencies
+  - remote tarball URLs
+  - `file:` **folder** dependencies (npm records these as `link: true` entries)
+  - workspaces
+
+  **`file:` tarballs are allowed, wherever they live.** npm pins them by their `integrity` hash exactly like registry packages, so they fit the same model. guardpm's own test fixtures rely on this, since they are local tarballs. *(Clarified in M7: an earlier draft only allowed them "inside the project", which conflicted with how npm and the test harness lay them out. The unsafe case is the folder link, which has no integrity and is symlinked straight in.)*
+- **What guardpm can detect for remote tarballs:** a remote tarball URL is caught in the project's own `package.json`. In the lockfile, a transitive remote tarball looks the same as a private-registry package, so it's treated like one. npm still checks its integrity.
 
 ### D5. Policy file and decision rules
 
@@ -393,7 +400,7 @@ If spike M3 shows that bwrap can't run nested on GitHub's `ubuntu-24.04` runner 
 `guardpm ci` and `guardpm install` exit with code 2 and explain why when the project has:
 - no lockfile, or a lockfile older than version 2
 - npm workspaces
-- dependencies from git, remote tarball URLs, or `file:` links outside the project
+- dependencies from git, remote tarball URLs (as declared in `package.json`), or `file:` folders/`link:` specs (`file:` tarballs are fine; D4)
 - `node_modules` that is a symlink, or a project folder under `/mnt`
 
 guardpm also refuses to run as root. The only exception is `guardpm setup` (D18), which requires root and installs nothing but the AppArmor profile.
