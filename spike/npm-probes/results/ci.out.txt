@@ -1,0 +1,31 @@
+npm warn Unknown env config "nodedir". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> probe-root@0.0.0 preinstall
+> node record.js preinstall
+
+
+> probe-root@0.0.0 install
+> node record.js install
+
+
+> probe-root@0.0.0 postinstall
+> node record.js postinstall
+
+
+> probe-root@0.0.0 prepare
+> node record.js prepare
+
+
+added 11 packages in 2s
+npm warn install-scripts 9 packages have install scripts not yet covered by allowScripts:
+npm warn install-scripts   p-child@1.0.0 (postinstall: node record.js postinstall)
+npm warn install-scripts   p-dup@1.0.0 (postinstall: node record.js postinstall)
+npm warn install-scripts   p-gyp-only@1.0.0 (install: node-gyp rebuild)
+npm warn install-scripts   p-lifecycle@1.0.0 (preinstall: node record.js preinstall; install: node record.js install; postinstall: node record.js postinstall)
+npm warn install-scripts   p-parallel-a@1.0.0 (postinstall: node record.js postinstall --sleep=1500)
+npm warn install-scripts   p-parallel-b@1.0.0 (postinstall: node record.js postinstall --sleep=1500)
+npm warn install-scripts   p-parallel-c@1.0.0 (postinstall: node record.js postinstall --sleep=1500)
+npm warn install-scripts   p-parent@1.0.0 (postinstall: node record.js postinstall)
+npm warn install-scripts   p-dup@2.0.0 (postinstall: node record.js postinstall)
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.

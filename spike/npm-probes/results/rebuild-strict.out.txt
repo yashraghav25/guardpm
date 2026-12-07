@@ -1,0 +1,15 @@
+npm warn Unknown env config "nodedir". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm error code ESTRICTALLOWSCRIPTS
+npm error --strict-allow-scripts: 10 package(s) have install scripts not covered by allowScripts:
+npm error   p-child@1.0.0 (postinstall: node record.js postinstall)
+npm error   p-dup@1.0.0 (postinstall: node record.js postinstall)
+npm error   p-lifecycle@1.0.0 (preinstall: node record.js preinstall; install: node record.js install; postinstall: node record.js postinstall)
+npm error   p-parallel-a@1.0.0 (postinstall: node record.js postinstall --sleep=1500)
+npm error   p-gyp-only@1.0.0 (install: node-gyp rebuild)
+npm error   p-parallel-b@1.0.0 (postinstall: node record.js postinstall --sleep=1500)
+npm error   p-parallel-c@1.0.0 (postinstall: node record.js postinstall --sleep=1500)
+npm error   p-prepare-only@1.0.0 (prepare: node record.js prepare)
+npm error   p-parent@1.0.0 (postinstall: node record.js postinstall)
+npm error   p-dup@2.0.0 (postinstall: node record.js postinstall)
+npm error Approve them with `npm install-scripts approve`, deny them with `npm install-scripts deny`, or bypass this check with `--dangerously-allow-all-scripts`.
+npm error A complete log of this run can be found in: <work>/npm-cache/_logs/2026-12-07T12_42_10_055Z-debug-0.log

@@ -1,0 +1,8 @@
+{
+  "name": "p-child",
+  "version": "1.0.0",
+  "description": "Probe: dependency of p-parent. Its postinstall should run before p-parent's.",
+  "scripts": {
+    "postinstall": "node record.js postinstall"
+  }
+}

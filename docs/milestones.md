@@ -49,14 +49,14 @@ Some work can happen in any order: M9 and M18 depend only on M4, and M11 only on
 
 ---
 
-## M0 — Design docs and project skills
+## M0 — Design docs and project skills ✅
 
 **Blocked by:** none.
 **Delivers:** the agreed design in the repo, before any code.
 
-- [ ] `docs/spec.md`, `docs/milestones.md`, `docs/benchmarks.md`
-- [ ] `.claude/skills/` (grill-me, grilling, to-spec, to-tickets) with `SOURCE.txt` recording where they came from
-- [ ] A `.gitignore` for Go build output
+- [x] `docs/spec.md`, `docs/milestones.md`, `docs/benchmarks.md`
+- [x] `.claude/skills/` (grill-me, grilling, to-spec, to-tickets) with `SOURCE.txt` recording where they came from
+- [x] A `.gitignore` for Go build output
 
 **Review focus:** do the spec's decisions D1–D15 match what we agreed?
 **Provisional commit:** `docs: add MVP spec, milestones and benchmark plan`
@@ -67,22 +67,24 @@ Some work can happen in any order: M9 and M18 depend only on M4, and M11 only on
 
 Spike code lives in `spike/` and is **throwaway**. It's kept in git as evidence, but product code never imports it. Results go into `docs/spike-results.md` and the tables in spec D1/D13.
 
-### M1 — Spike: npm behaviour probes
+### M1 — Spike: npm behaviour probes ✅
+
+**Status:** done 2026-12-07. Findings S1–S8 are applied to the spec (see [spike-results.md](spike-results.md#m1--npm-behaviour-probes)). One extra acceptance item was added during the spike: the `--strict-allow-scripts` and no-`nodedir` probes.
 
 **Blocked by:** M0.
 **Delivers:** evidence for every npm behaviour the hybrid relies on.
 
 Probe projects use local `file:` tarball packages whose scripts just record what they see. A recording shim stands in for guardpm and logs its arguments, working directory, environment and timing.
 
-- [ ] `npm rebuild --script-shell=<shim>` routes **every** `preinstall`, `install` and `postinstall` script through the shim, and shows the exact form of the call (e.g. `<shim> -c "<cmd>"`)
-- [ ] A package with **only a `binding.gyp`**: is it marked `hasInstallScript` in the lockfile? Does its implicit `node-gyp rebuild` go through the shim?
-- [ ] `file:` tarball dependencies record `hasInstallScript` and `integrity` in the lockfile (this confirms the test seam)
-- [ ] Does `npm rebuild` run the **root project's** own lifecycle scripts? (The spec assumes not.)
-- [ ] Which working directory and `npm_*` variables the shim receives, and whether they're enough to identify the package (D7)
-- [ ] Does npm run scripts **in parallel**? Record the overlap observed.
-- [ ] Does `npm ci --ignore-scripts` run any package code at all? Does `npm rebuild` need network or registry access?
-- [ ] Behaviour when an optional dependency's script fails
-- [ ] Results recorded in `docs/spike-results.md`
+- [x] `npm rebuild --script-shell=<shim>` routes **every** `preinstall`, `install` and `postinstall` script through the shim, and shows the exact form of the call (e.g. `<shim> -c "<cmd>"`)
+- [x] A package with **only a `binding.gyp`**: is it marked `hasInstallScript` in the lockfile? Does its implicit `node-gyp rebuild` go through the shim?
+- [x] `file:` tarball dependencies record `hasInstallScript` and `integrity` in the lockfile (this confirms the test seam)
+- [x] Does `npm rebuild` run the **root project's** own lifecycle scripts? (The spec assumes not.)
+- [x] Which working directory and `npm_*` variables the shim receives, and whether they're enough to identify the package (D7)
+- [x] Does npm run scripts **in parallel**? Record the overlap observed.
+- [x] Does `npm ci --ignore-scripts` run any package code at all? Does `npm rebuild` need network or registry access?
+- [x] Behaviour when an optional dependency's script fails
+- [x] Results recorded in `docs/spike-results.md`
 
 **Review focus:** whether each finding is backed by an actual probe log, not an assumption.
 **Provisional commit:** `spike: probe npm script routing through script-shell`
@@ -141,7 +143,7 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Blocked by:** M4.
 **Delivers:** users can check whether their machine is supported.
 
-- [ ] Checks: Linux, kernel version, bwrap present and its version, unprivileged user namespaces, **nested** namespaces, AppArmor restriction state, Landlock ABI, node and npm found (and not under `/mnt`), not running as root, current project not under `/mnt`
+- [ ] Checks: Linux, kernel version, bwrap present and its version, unprivileged user namespaces, **nested** namespaces, AppArmor restriction state, Landlock ABI, node and npm found (and not under `/mnt`), **Node headers at `<node prefix>/include/node/node.h`** (spec D6, M1 S5), not running as root, current project not under `/mnt`
 - [ ] Each check prints ✅ or ❌ and, when it fails, **how to fix it**. Exit code 0 when everything passes, 2 otherwise.
 - [ ] Integration test on WSL and CI. Unit tests for message formatting, with checks faked.
 
@@ -153,7 +155,7 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Blocked by:** M4.
 **Delivers:** the test seam every later milestone uses.
 
-- [ ] Fixture package sources (spec, Testing Decisions): the benign set plus the hostile probes, each script writing a **marker file** to show what it managed to do
+- [ ] Fixture package sources (spec, Testing Decisions): the benign set plus the hostile probes, each script writing a **marker file** to show what it managed to do. Reuse the M1 spike's approach (`record.js` markers, `npm pack --ignore-scripts`, a lockfile from `npm install --package-lock-only --ignore-scripts`), rewritten as test helpers. Never import from `spike/`.
 - [ ] A helper that packs fixtures into tarballs and builds fixture **projects** (`package.json` plus a lockfile generated with `npm install --package-lock-only --ignore-scripts`)
 - [ ] A loopback-only test HTTP server for fake download hosts and the exfiltration sink. It records every request it receives.
 - [ ] An end-to-end helper: run the built `guardpm` binary in a fixture project and capture the exit code, stdout/stderr, the JSON report (once it exists), the policy file and the markers
@@ -171,8 +173,9 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Blocked by:** M6.
 **Delivers:** `guardpm ci --plan` lists which packages have install scripts.
 
-- [ ] Parse lockfile v2 and v3 `packages` entries into inventory items (path, name, version, integrity, scripted)
-- [ ] Apply the `binding.gyp` rule according to M1's finding
+- [ ] Parse lockfile v2 and v3 `packages` entries into inventory items (path, name, version, integrity, optional, scripted)
+- [ ] The `binding.gyp` rule from spec D4: scripted if `hasInstallScript`, **or** `binding.gyp` is present with no `preinstall`/`install` script. M1 showed the lockfile flag is `false` for `binding.gyp`-only packages. Tests must cover `binding.gyp`-only, `binding.gyp` + `postinstall`, and `binding.gyp` + `install` (no implicit step).
+- [ ] Read explicit `false` denials from the root `package.json`'s `allowScripts` (spec D16). `--plan` shows those packages as `denied-by-npm-policy`.
 - [ ] Refusals with exit code 2 and clear messages: missing lockfile, v1 lockfile, workspaces, git, remote tarball, or `file:` outside the project (D14)
 - [ ] `guardpm ci --plan` prints the scripted packages and runs nothing
 - [ ] Table-driven unit tests over sample lockfiles, plus one end-to-end test on a fixture project
@@ -243,14 +246,16 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 ### M12 — Outer sandbox and pass-through shim
 
 **Blocked by:** M8, M11.
-**Delivers:** `guardpm ci` runs **all scripts inside the outer sandbox** through `npm rebuild --script-shell`. The shim runs each script directly, with no inner sandbox yet. Benign fixture projects now install fully.
+**Delivers:** `guardpm ci` runs **all dependency scripts inside the outer sandbox** through `npm rebuild --script-shell`. The shim runs each script directly, with no inner sandbox yet. Benign fixture projects now install fully.
 
-- [ ] Outer sandbox mounts from D6, including the minimal npm user config and cache in the run folder
-- [ ] The `__shim` subcommand. Pass-through only at this stage.
-- [ ] End-to-end tests: benign fixtures work; `reads-real-home` and `reads-mnt` fail at the outer layer
+- [ ] Outer sandbox mounts from D6, including the minimal npm user config and cache in the run folder, and `npm_config_nodedir` when Node headers exist
+- [ ] `npm rebuild` is always called with `--dangerously-allow-all-scripts` (spec D16)
+- [ ] The `__shim` subcommand. Pass-through only at this stage, except that it refuses any argument shape other than `-c <script>`, and **skips root project scripts** (`deferred-root`, spec D7). *Intermediate state:* root scripts don't run at all until M24, and the output says so.
+- [ ] **The outer sandbox is killed as soon as npm exits**, success or failure, before anything is read (spec D6, M1 finding F1). Test: a failing script alongside a slow one leaves no process running afterwards.
+- [ ] End-to-end tests: benign fixtures work, including `native-addon` with the network off; `reads-real-home` and `reads-mnt` fail at the outer layer
 - [ ] Exit code 0 on success, and the intermediate message from M8 removed
 
-**Review focus:** the D6 "never mounted" list.
+**Review focus:** the D6 "never mounted" list, and the teardown after npm exits.
 **Provisional commit:** `feat(ci): run npm rebuild inside an outer sandbox via script-shell`
 
 ### M13 — Per-package inner sandboxes
@@ -258,9 +263,10 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Blocked by:** M10, M12.
 **Delivers:** each script now runs in **its own inner sandbox** with its own permissions (deny-all for now, since grants arrive later).
 
-- [ ] The shim identifies the package from its working directory against the inventory, cross-checked with `npm_package_name`/`version`. A mismatch or an unknown package means it refuses.
+- [ ] The shim identifies the package from its working directory against the inventory, cross-checked with `npm_package_name`, `npm_package_version` **and `npm_package_integrity`** (spec D7). A mismatch or an unknown package means it refuses.
+- [ ] Packages denied in npm's `allowScripts` are skipped (`denied-by-npm-policy`, spec D16)
 - [ ] The run folder prepared before phase 3 holds the inventory and the effective permissions, read-only to the shim
-- [ ] End-to-end tests: `writes-outside-own-dir` (writing into another package) now fails; a fake `npm_package_name` is refused
+- [ ] End-to-end tests: `writes-outside-own-dir` (writing into another package) now fails; a fake `npm_package_name` or `npm_package_integrity` is refused; a denied package's marker is never created
 
 **Review focus:** package identification. Getting the wrong identity means getting the wrong permissions.
 **Provisional commit:** `feat(shim): launch a per-package inner sandbox for each script`
@@ -271,7 +277,7 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Delivers:** routing failures can no longer pass silently.
 
 - [ ] The shim appends one line per invocation to the run log with atomic writes
-- [ ] After the rebuild: inventory versus log. Any mismatch → "script routing mismatch", exit code 1.
+- [ ] After the outer sandbox is torn down: inventory versus log, excluding `deferred-root` entries and npm-denied packages (spec D11). Any mismatch → "script routing mismatch", exit code 1.
 - [ ] Tests: a fixture that npm marks as scripted but the shim never sees (simulated by editing the log or the inventory in the test) fails
 
 **Review focus:** whether the check could pass by accident (for example an empty inventory with an empty log).
@@ -289,6 +295,7 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 - [ ] A new package that passes under deny-all is auto-pinned. One that fails gives "needs approval" and exit code 1.
 - [ ] A changed package runs under its previous permissions and is re-pinned if it passes. If it fails: "needs new permissions" and exit code 1.
 - [ ] Prune pins for packages that are no longer installed
+- [ ] **Optional dependencies match `npm ci`** (spec D17): an optional package whose script exits non-zero on its own is recorded as `optional-failed`, the shim exits 0, and its folder is removed after phase 3. A guardpm-initiated stop (hard block, timeout, refused identity) still fails the install. End-to-end test with the `optional-fails` fixture.
 - [ ] `--frozen-policy`: any change means exit code 1 and the file is left untouched
 - [ ] End-to-end tests with the upgrade fixture pair (`pkg@1.0.0` benign → `pkg@1.0.1` wants more)
 
@@ -410,7 +417,7 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Blocked by:** M15.
 **Delivers:** your own project's lifecycle scripts run after the dependencies succeed (D3, phase 5).
 
-- [ ] Runs the root's `preinstall`, `install`, `postinstall` and `prepare` on the host in npm's order, only when every dependency passed
+- [ ] Runs the root's `preinstall`, `install`, `postinstall` and `prepare` on the host in npm's order, only when every dependency passed. These are the same scripts the shim deferred since M12 (`deferred-root`).
 - [ ] The report says clearly that these ran **outside the sandbox**
 - [ ] End-to-end test with a root `postinstall` marker. Not run when a dependency was blocked.
 
@@ -447,7 +454,7 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Blocked by:** M26.
 **Delivers:** robustness under real-world conditions.
 
-- [ ] A stress fixture with 20 scripted packages that npm runs in parallel. The log, sockets and decoy watchers stay correct.
+- [ ] A stress fixture with 20 scripted packages that npm runs in parallel. M1 observed up to 10 at once, so 20 saturates npm's concurrency. The log, sockets and decoy watchers stay correct.
 - [ ] Ctrl-C or SIGTERM during phase 3 leaves no processes behind, and the run folder is removed
 - [ ] Clear errors for a full disk or a run folder that can't be created
 - [ ] Integration tests for each

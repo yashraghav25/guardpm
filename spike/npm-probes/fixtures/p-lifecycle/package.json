@@ -1,0 +1,10 @@
+{
+  "name": "p-lifecycle",
+  "version": "1.0.0",
+  "description": "Probe: has all three install-time lifecycle scripts.",
+  "scripts": {
+    "preinstall": "node record.js preinstall",
+    "install": "node record.js install",
+    "postinstall": "node record.js postinstall"
+  }
+}

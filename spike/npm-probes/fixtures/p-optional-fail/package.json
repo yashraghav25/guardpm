@@ -1,0 +1,8 @@
+{
+  "name": "p-optional-fail",
+  "version": "1.0.0",
+  "description": "Probe: installed as an optionalDependency; its postinstall always fails.",
+  "scripts": {
+    "postinstall": "node record.js postinstall --fail"
+  }
+}

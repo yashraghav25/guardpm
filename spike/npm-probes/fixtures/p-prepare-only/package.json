@@ -1,0 +1,8 @@
+{
+  "name": "p-prepare-only",
+  "version": "1.0.0",
+  "description": "Control: only a `prepare` script, which is not an install-time script for registry/tarball deps. Expect hasInstallScript false and never run.",
+  "scripts": {
+    "prepare": "node record.js prepare"
+  }
+}

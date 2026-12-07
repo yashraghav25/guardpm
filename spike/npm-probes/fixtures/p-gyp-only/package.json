@@ -1,0 +1,6 @@
+{
+  "name": "p-gyp-only",
+  "version": "1.0.0",
+  "description": "Probe: no scripts at all, only a binding.gyp. npm should add an implicit `node-gyp rebuild` install step.",
+  "main": "build/Release/addon.node"
+}

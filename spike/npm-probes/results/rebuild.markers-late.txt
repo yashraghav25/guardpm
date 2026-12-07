@@ -1,0 +1,14 @@
+p-child@1.0.0.postinstall
+p-dup@1.0.0.postinstall
+p-dup@2.0.0.postinstall
+p-lifecycle@1.0.0.install
+p-lifecycle@1.0.0.postinstall
+p-lifecycle@1.0.0.preinstall
+p-optional-fail@1.0.0.postinstall
+p-parallel-a@1.0.0.postinstall
+p-parallel-b@1.0.0.postinstall
+p-parallel-c@1.0.0.postinstall
+p-parent@1.0.0.postinstall
+probe-root@0.0.0.install
+probe-root@0.0.0.postinstall
+probe-root@0.0.0.preinstall

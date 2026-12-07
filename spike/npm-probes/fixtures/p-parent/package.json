@@ -1,0 +1,12 @@
+{
+  "name": "p-parent",
+  "version": "1.0.0",
+  "description": "Probe: depends on p-child (ordering) and on p-dup@2.0.0 (forces a nested duplicate). __TARBALLS__ is replaced by run.sh.",
+  "scripts": {
+    "postinstall": "node record.js postinstall"
+  },
+  "dependencies": {
+    "p-child": "file:__TARBALLS__/p-child-1.0.0.tgz",
+    "p-dup": "file:__TARBALLS__/p-dup-2.0.0.tgz"
+  }
+}

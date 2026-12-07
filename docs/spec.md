@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v1 — design settled through three grilling rounds; pending the feasibility spike (milestones M1–M3) |
+| **Status** | Draft v2: design settled through three grilling rounds; M1 npm findings applied (S1–S8, see [spike-results.md](spike-results.md)); M2–M3 pending |
 | **Date** | 2026-12-07 |
 | **Scope** | npm install-time scripts, on Linux only |
 | **Companion docs** | [milestones.md](milestones.md) · [benchmarks.md](benchmarks.md) |
@@ -25,6 +25,7 @@ The existing defences are all-or-nothing:
 |---|---|
 | `npm ci --ignore-scripts` | Breaks packages that need their scripts (esbuild, sharp, native addons) |
 | pnpm v10 / Bun allowlists | An allowlisted package gets **full** access; a hijacked trusted package is not contained |
+| npm 11 `allowScripts` (`npm approve-scripts`) | Same allow/deny model, built into npm. Advisory today, with blocking announced for a future release. An approved script still runs with full access. |
 | Static scanners (Socket, GuardDog) | Advisory, and can be evaded |
 | Version pinning | A compromised *new* version is installed the moment someone bumps the lockfile |
 
@@ -100,6 +101,12 @@ From the user's perspective:
 33. As a code reviewer, I want every permission grant to appear in the policy file diff, with an optional note explaining why, so that I can review grants like code.
 34. As a reviewer, I want to see in the report which packages ran with network access and which hosts they actually contacted, so that I can judge whether a grant is still needed.
 
+**npm compatibility**
+
+35. As a developer who already uses `npm deny-scripts`, I want packages I denied there to never run under guardpm either, so that my existing decisions are respected.
+36. As a developer, I want guardpm to keep working when npm starts blocking unreviewed install scripts by default, so that a future npm upgrade doesn't break my installs.
+37. As a developer, I want an optional dependency whose script fails on my platform to be removed and the install to continue, exactly as `npm ci` does, so that guardpm doesn't break installs that npm would accept.
+
 ---
 
 ## Implementation Decisions
@@ -121,6 +128,8 @@ Developer environment, verified 2026-12-07:
 | gcc / make / python3 | 13.3.0 / 4.3 / 3.12.3 |
 | Other tools | strace, git |
 | Repository location | `~/projects/guardpm` inside Ubuntu, deliberately not under `/mnt/c` |
+
+npm behaviour the design depends on was verified by spike M1 on npm 11.21.3. The evidence is in [spike-results.md](spike-results.md#m1--npm-behaviour-probes). guardpm must re-run those probes when the supported npm major version changes.
 
 Sandbox feasibility results so far:
 
@@ -163,9 +172,9 @@ your machine (host)
 
 0. **Preflight.** Require `package.json` plus `package-lock.json` with `lockfileVersion` ≥ 2. Refuse anything outside MVP scope (D14). Check sandbox support (the same checks as `doctor`). Refuse to run as root.
 1. **Fetch.** Run `npm ci --ignore-scripts` on the host. This uses the network and the user's real npm configuration, so private registries keep working, but no package code runs.
-2. **Inventory and decide.** Read the lockfile to list every package with `hasInstallScript: true` (D4). Look up each one in the policy (D5) to get its effective permissions and status.
-3. **Run scripts.** Prepare per-package decoy homes, proxy sockets and the run log, then start the outer sandbox running `npm rebuild` with guardpm's shim as the script shell. For each script, the shim starts an inner sandbox with that package's permissions (D6–D10).
-4. **Completeness check.** Compare the packages the shim actually saw with the inventory from phase 2 (D11).
+2. **Inventory and decide.** List every scripted package from the lockfile and the installed folders (D4), and read npm's `allowScripts` denials (D16). Look up each package in the policy (D5) to get its effective permissions and status.
+3. **Run scripts.** Prepare per-package decoy homes, proxy sockets and the run log, then start the outer sandbox running `npm rebuild --script-shell=<shim> --dangerously-allow-all-scripts` (D16). For each dependency script, the shim starts an inner sandbox with that package's permissions (D6–D10). `npm rebuild` also hands the shim the **root project's** `preinstall`/`install`/`postinstall`, mixed in with the dependencies' scripts (M1 finding). The shim **skips them** (exit 0, logged as `deferred-root`) so that phase 5 runs them in `npm ci`'s order. **When npm exits, for any reason, guardpm kills the whole outer sandbox before reading any results**, because npm abandons in-flight scripts when it fails (M1 finding F1).
+4. **Completeness check.** Compare the dependency scripts the shim actually saw with the inventory from phase 2 (D11).
 5. **Root project scripts.** If everything passed, run the project's own lifecycle scripts **unsandboxed** on the host, in npm's order (`preinstall`, `install`, `postinstall`, `prepare`), and say so in the report.
 6. **Policy update and report.** Write automatic pins (D5), render the report, and exit with the right code (D12).
 
@@ -179,7 +188,12 @@ your machine (host)
 
 - The source of truth is `package-lock.json`, `lockfileVersion` 2 or 3, read from its `packages` map.
 - Each entry gives the install path, name, version, `integrity` and `hasInstallScript`.
-- A package is **scripted** when the lockfile marks `hasInstallScript: true`. The spike (M1) confirms that packages with only a `binding.gyp` are marked too. If they aren't, the inventory also checks for `binding.gyp` in the installed package folder.
+- A package is **scripted** when **either**:
+  - the lockfile marks it `hasInstallScript: true`, **or**
+  - after the fetch phase its installed folder contains a `binding.gyp` **and** its `package.json` defines no `preinstall` or `install` script. This is npm's documented rule for the implicit `node-gyp rebuild`.
+
+  The second rule is needed because M1 showed npm 11.21.3 writes `hasInstallScript: false` for `binding.gyp`-only packages, yet still runs their `node-gyp rebuild` (event `install`) through the script shell.
+- An entry marked `optional: true` in the lockfile is recorded as optional (D17).
 - The same package name can appear several times at different paths and versions. Each install path is a separate inventory item.
 - Out-of-scope dependency sources make guardpm refuse to run: git dependencies, remote tarball URLs, `file:` links outside the project, and workspaces (D14). There is one exception: `file:` tarballs inside the project are allowed for guardpm's own test fixtures. This is a deliberate test seam.
 
@@ -219,14 +233,16 @@ Permissions belong to the **package name**, not to a specific version. That's wh
 
 ### D6. Outer sandbox
 
-The outer sandbox is a bubblewrap sandbox that runs `npm rebuild --script-shell=<shim>`:
+The outer sandbox is a bubblewrap sandbox that runs `npm rebuild --script-shell=<shim> --dangerously-allow-all-scripts` (D16):
+
+- **Native-addon headers:** guardpm sets `npm_config_nodedir` to the Node installation prefix when `<prefix>/include/node/node.h` exists. The official Node tarballs include the headers. Then `node-gyp` builds need **no network**. Without this, `node-gyp` tries to download headers from `nodejs.org` (M1 finding). If the headers are missing, `doctor` says so, and native-addon packages would need `--net nodejs.org`. *Risk:* npm 11.21.3 warns that `nodedir` as an environment setting "will stop working in the next major version of npm". `node-gyp` itself still reads it. Re-check this when npm 12 ships.
 
 - **Read-only:** `/usr`, `/lib*`, `/bin`, `/etc/ssl` / CA certificates, `/etc/passwd` and `/etc/group` (minimal), the `node` and `npm` installation, the guardpm binary, the project's `package.json` and `package-lock.json`.
 - **Read-write:** the project's `node_modules`, and guardpm's run folder (logs, sockets and per-package decoy homes, prepared on the host in a private temporary folder).
 - **Fake `HOME`:** the outer decoy home (D10). It contains the credential decoys but **no `.npmrc`**, because npm reads `~/.npmrc` at startup and that would trigger the warning on every run. npm is pointed at a minimal guardpm-generated config (`npm_config_userconfig`), with no registry credentials since `npm rebuild` needs no network, and at a cache folder (`npm_config_cache`), both in the run folder.
 - **Never mounted:** the real home folder, `/mnt` (the Windows drive on WSL), `/root`, `/run/user`, the Docker socket, `/var/run`, and the project folder apart from the paths listed above. That keeps project source and `.env` files invisible.
 - **Namespaces:** all unshared, including network. The only route to the network is the proxy socket (D8).
-- **Lifetime:** `--die-with-parent`, and `--new-session` so a script can't inject keystrokes into the terminal (TIOCSTI). The outer sandbox has its own PID namespace, so killing it kills every descendant.
+- **Lifetime:** `--die-with-parent`, and `--new-session` so a script can't inject keystrokes into the terminal (TIOCSTI). The outer sandbox has its own PID namespace, so killing it kills every descendant. guardpm kills it **as soon as `npm rebuild` exits**, whether npm succeeded or failed, and only then reads the run log and outcomes. M1 showed that a failing `npm rebuild` leaves parallel scripts running as orphans.
 - **Hardening that must stay off for nesting:** the outer sandbox must still allow creating user namespaces, so `--disable-userns` stays off. Seccomp hardening (post-MVP) has to keep inner-sandbox creation working, and spike M2 tests whether it does.
 
 ### D7. Inner sandbox (one per script)
@@ -234,9 +250,19 @@ The outer sandbox is a bubblewrap sandbox that runs `npm rebuild --script-shell=
 The shim starts the inner sandbox. It's a nested bwrap, followed by guardpm's internal `__exec` helper, which applies Landlock and then runs `sh -c "<script>"`.
 
 **Identifying the package:**
-- The shim identifies the package from the **working directory npm gives it**, mapped to an install path from the inventory. It cross-checks that against `npm_package_name` and `npm_package_version`.
-- Both come from npm, not from package code.
-- If the shim can't identify the package, or the two don't match, it refuses to run the script, and the install fails.
+- npm calls the shim as exactly `<shim> -c "<script>"`. Any other argument shape is refused.
+- The shim identifies the package from the **working directory npm gives it**, mapped to an install path from the inventory.
+- It cross-checks **`npm_package_name`, `npm_package_version` and `npm_package_integrity`** against that path's lockfile entry. All three come from npm, not from package code, and M1 showed they match exactly, including for nested duplicate packages.
+- If the shim can't identify the package, or any of these don't match, it refuses to run the script, and the install fails.
+
+**What the shim does with each call:**
+
+| Working directory is… | Shim action |
+|---|---|
+| The project root | **Skip** (exit 0), logged as `deferred-root`. Root scripts run in phase 5. |
+| A package explicitly denied in npm's `allowScripts` (D16) | **Skip** (exit 0), logged as `denied-by-npm-policy` |
+| An inventory package | Run it in its inner sandbox (below). Optional-dependency failures are handled as in D17. |
+| Anything else | **Refuse.** The install fails. |
 
 **Filesystem view (default, no permissions granted):**
 
@@ -304,8 +330,8 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 
 ### D11. Completeness check
 
-- The shim appends one line per invocation (package path, lifecycle event, start, exit code) to the run log, using atomic append-only writes. That makes it safe when npm runs scripts in parallel.
-- After `npm rebuild` exits, guardpm checks that **every scripted package in the inventory has at least one shim entry**, and that **every shim entry matches an inventory item**. Any mismatch fails the install with "script routing mismatch".
+- The shim appends one line per invocation (package path, lifecycle event, action, start, exit code) to the run log, using atomic append-only writes. M1 observed npm running up to 10 scripts at once, in event phases (all `preinstall`, then all `install`, then all `postinstall`), with no ordering by dependency within a phase. guardpm keeps npm's default parallel mode and inherits that ordering unchanged.
+- After the outer sandbox has been torn down, guardpm checks that **every scripted package in the inventory has at least one shim entry**, and that **every shim entry matches an inventory item or the project root**. Root entries (`deferred-root`) and packages denied by npm policy are excluded from the expectation. Any mismatch fails the install with "script routing mismatch".
 - **What this guards against:** *accidental* routing failures, such as an npm change that stops using `script-shell` for some code path. It is **not** proof against an attacker. A script that bypassed the shim runs inside the outer sandbox and could write fake log lines. That case is limited by the outer sandbox's protections (D6, D8–D10), not by this check.
 
 ### D12. Commands, report and exit codes
@@ -315,7 +341,7 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 | `guardpm ci [--frozen-policy] [--json FILE] [--script-timeout DUR] [--plan]` | Clean install from the lockfile. `--plan` stops after phase 2 and prints each scripted package with its status and effective permissions. |
 | `guardpm install <pkg…> [same flags]` | Add dependencies with no package code running, then the same pipeline |
 | `guardpm approve <name> [--net HOST]… [--build-tools] [--env NAME]… [--note TEXT]` | Grant permissions and pin the installed versions |
-| `guardpm doctor` | Check the environment: OS and kernel, bwrap present and version, unprivileged and nested user namespaces, the AppArmor restriction, Landlock ABI, node and npm versions and paths, not running as root, project not under `/mnt`. Every failed check comes with how to fix it. |
+| `guardpm doctor` | Check the environment: OS and kernel, bwrap present and version, unprivileged and nested user namespaces, the AppArmor restriction, Landlock ABI, node and npm versions and paths, **Node headers present for offline native builds (D6)**, not running as root, project not under `/mnt`. Every failed check comes with how to fix it. |
 | `guardpm version` | Print the version |
 
 `__shim`, `__exec` and `__forward` are hidden internal subcommands of the same binary.
@@ -325,6 +351,7 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 - one line per scripted package: status, effective permissions, result, run time
 - for blocked packages: the reason, the last 30 lines of the script's output, any denied hosts, and any decoy files touched
 - whether the completeness check passed
+- optional dependencies removed after their script failed (D17), and packages skipped because npm's `allowScripts` denies them (D16)
 - which root project scripts ran **unsandboxed**
 - what changed in the policy file, or what would have changed under `--frozen-policy`
 
@@ -368,7 +395,7 @@ These are deep modules with small interfaces. Logic is kept pure wherever possib
 
 | Module | Responsibility | Pure? |
 |---|---|---|
-| **lockfile** | Parse the lockfile into an inventory of scripted packages; detect out-of-scope inputs | Yes |
+| **lockfile** | Parse the lockfile plus installed `package.json`/`binding.gyp` files into an inventory of scripted packages (D4); read `allowScripts` denials (D16); detect out-of-scope inputs | Yes (plus file reads) |
 | **policy** | Load, validate and save the policy file (stable format); apply approves, pins and prunes | Yes (plus file I/O) |
 | **decide** | Inventory plus policy → per-package status and effective permissions; outcome after the run → policy changes | Yes |
 | **sandbox** | Permissions and paths → bwrap arguments, for the outer and inner sandboxes | Yes |
@@ -380,6 +407,27 @@ These are deep modules with small interfaces. Logic is kept pure wherever possib
 | **report** | Run results → human text and JSON | Yes |
 | **cli** | Parse flags, dispatch commands, map results to exit codes | Mostly |
 | **doctor** | Environment checks with how-to-fix messages | No |
+
+### D16. npm's own `allowScripts` (option A: guardpm is the authority, npm's denials are honoured)
+
+npm 11.21.3 has an `allowScripts` field in `package.json`, managed with `npm approve-scripts` / `npm deny-scripts`. Today it only warns. npm's docs say a future release will block unreviewed scripts, and `--strict-allow-scripts` already makes `npm rebuild` fail **before any script reaches the shim** (M1 finding F2). guardpm therefore:
+
+- **Always runs the inner `npm rebuild` with `--dangerously-allow-all-scripts`.** npm's allow/deny gate then never blocks the rebuild. guardpm's policy file decides what each script may do.
+- **Honours explicit denials.** Every `allowScripts` entry whose value is `false` names a package the user has decided must never run scripts. guardpm reads these at phase 2, and the shim skips those packages (exit 0, `denied-by-npm-policy`). They're excluded from the completeness check and listed in the report. Denials are matched by package name, which is how `npm deny-scripts` writes them.
+- **Ignores allow entries** (`true` or version pins). npm "allowed" means "may run". It doesn't mean "may read my secrets or reach the network", so it grants nothing in guardpm.
+- `guardpm approve` doesn't touch `allowScripts`, and `npm approve-scripts` doesn't touch `guardpm.policy.json`.
+
+### D17. Optional dependencies match `npm ci`
+
+M1 showed that a failing script in an **optional** dependency is handled differently:
+- `npm ci` removes that package and succeeds.
+- `npm rebuild` treats it as fatal.
+
+guardpm keeps `npm ci`'s behaviour:
+
+- When the lockfile marks a package `optional` and its script **exits non-zero on its own**, the shim records `optional-failed` and exits 0 to npm. After phase 3, guardpm removes that package's install folder, and the report lists it.
+- When an optional package's script is stopped by guardpm (a hard block from a decoy or canary, a timeout, or a refused identity), it's treated exactly like a non-optional package: **the install fails**. Being optional never softens a security violation.
+- An optional package that fails under its current permissions is still reported as "needs approval" or "needs new permissions", so the user can tell "broken on this platform" apart from "wants more access".
 
 ---
 
@@ -393,7 +441,8 @@ These are deep modules with small interfaces. Logic is kept pure wherever possib
 3. **Sandbox property tests:** run the inner sandbox directly, without npm, around probe scripts that try each forbidden action. This catches regressions in the sandbox itself independently of npm.
 
 **Fixture packages** (in the repo, reused by the benchmarks):
-- Benign: `no-script`, `writes-own-dir`, `reads-own-deps`, `native-addon` (binding.gyp only), `downloads-binary` (needs one host, served by a local test server), `needs-env`, `slow-script`.
+- Benign: `no-script`, `writes-own-dir`, `reads-own-deps`, `native-addon` (binding.gyp only), `native-addon-with-postinstall` (binding.gyp plus a postinstall, so the implicit `node-gyp rebuild` still applies), `downloads-binary` (needs one host, served by a local test server), `needs-env`, `slow-script`, `optional-fails` (installed as an optional dependency, script exits 1).
+- Project setups: a root project with its own lifecycle scripts, and a project whose `allowScripts` denies one scripted dependency.
 - Hostile probes: `reads-aws-decoy`, `reads-npmrc`, `exfil-http-canary`, `contacts-unlisted-host`, `execs-curl`, `writes-outside-own-dir`, `reads-real-home`, `reads-mnt`, `forks-background`, `exceeds-timeout`.
 - Upgrade pairs: `pkg@1.0.0` benign and `pkg@1.0.1` with new behaviour.
 

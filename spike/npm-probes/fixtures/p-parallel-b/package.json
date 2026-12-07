@@ -1,0 +1,8 @@
+{
+  "name": "p-parallel-b",
+  "version": "1.0.0",
+  "description": "Probe: slow postinstall, to observe whether npm runs scripts concurrently.",
+  "scripts": {
+    "postinstall": "node record.js postinstall --sleep=1500"
+  }
+}

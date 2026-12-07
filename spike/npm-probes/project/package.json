@@ -1,0 +1,26 @@
+{
+  "name": "probe-root",
+  "version": "0.0.0",
+  "private": true,
+  "description": "M1 probe project. __TARBALLS__ is replaced by run.sh.",
+  "scripts": {
+    "preinstall": "node record.js preinstall",
+    "install": "node record.js install",
+    "postinstall": "node record.js postinstall",
+    "prepare": "node record.js prepare"
+  },
+  "dependencies": {
+    "p-lifecycle": "file:__TARBALLS__/p-lifecycle-1.0.0.tgz",
+    "p-gyp-only": "file:__TARBALLS__/p-gyp-only-1.0.0.tgz",
+    "p-parallel-a": "file:__TARBALLS__/p-parallel-a-1.0.0.tgz",
+    "p-parallel-b": "file:__TARBALLS__/p-parallel-b-1.0.0.tgz",
+    "p-parallel-c": "file:__TARBALLS__/p-parallel-c-1.0.0.tgz",
+    "p-dup": "file:__TARBALLS__/p-dup-1.0.0.tgz",
+    "p-parent": "file:__TARBALLS__/p-parent-1.0.0.tgz",
+    "p-noscript": "file:__TARBALLS__/p-noscript-1.0.0.tgz",
+    "p-prepare-only": "file:__TARBALLS__/p-prepare-only-1.0.0.tgz"
+  },
+  "optionalDependencies": {
+    "p-optional-fail": "file:__TARBALLS__/p-optional-fail-1.0.0.tgz"
+  }
+}

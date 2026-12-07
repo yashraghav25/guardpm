@@ -1,0 +1,4 @@
+p-lifecycle@1.0.0.install
+p-lifecycle@1.0.0.preinstall
+probe-root@0.0.0.install
+probe-root@0.0.0.preinstall

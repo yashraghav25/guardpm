@@ -1,0 +1,7 @@
+npm warn Unknown env config "nodedir". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm error code 1
+npm error path <work>/project/node_modules/p-optional-fail
+npm error command failed
+npm error command <spike>/shim.js -c node record.js postinstall --fail
+npm error p-optional-fail: failing on purpose
+npm error A complete log of this run can be found in: <work>/npm-cache/_logs/2026-12-07T12_41_57_503Z-debug-0.log

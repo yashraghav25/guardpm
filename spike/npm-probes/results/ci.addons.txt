@@ -1,0 +1,2 @@
+node_modules/p-gyp-only/build/Release/addon.node
+node_modules/p-gyp-only/build/Release/obj.target/addon.node

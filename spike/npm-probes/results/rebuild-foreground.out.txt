@@ -1,0 +1,84 @@
+npm warn Unknown env config "nodedir". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> probe-root@0.0.0 preinstall
+> node record.js preinstall
+
+
+> p-lifecycle@1.0.0 preinstall
+> node record.js preinstall
+
+
+> probe-root@0.0.0 install
+> node record.js install
+
+
+> p-gyp-only@1.0.0 install
+> node-gyp rebuild
+
+gyp info it worked if it ends with ok
+gyp info using node-gyp@12.4.0
+gyp info using node@26.14.0 | linux | x64
+gyp info find Python using Python version 3.12.3 found at "/usr/bin/python3"
+gyp info spawn /usr/bin/python3
+gyp info spawn args [
+gyp info spawn args '/usr/local/lib/node_modules/npm/node_modules/node-gyp/gyp/gyp_main.py',
+gyp info spawn args 'binding.gyp',
+gyp info spawn args '-f',
+gyp info spawn args 'make',
+gyp info spawn args '-I',
+gyp info spawn args '<work>/project/node_modules/p-gyp-only/build/config.gypi',
+gyp info spawn args '-I',
+gyp info spawn args '/usr/local/lib/node_modules/npm/node_modules/node-gyp/addon.gypi',
+gyp info spawn args '-I',
+gyp info spawn args '/usr/local/include/node/common.gypi',
+gyp info spawn args '-Dlibrary=shared_library',
+gyp info spawn args '-Dvisibility=default',
+gyp info spawn args '-Dnode_root_dir=/usr/local',
+gyp info spawn args '-Dnode_gyp_dir=/usr/local/lib/node_modules/npm/node_modules/node-gyp',
+gyp info spawn args '-Dnode_lib_file=/usr/local/$(Configuration)/node.lib',
+gyp info spawn args '-Dmodule_root_dir=<work>/project/node_modules/p-gyp-only',
+gyp info spawn args '-Dnode_engine=v8',
+gyp info spawn args '--depth=.',
+gyp info spawn args '--no-parallel',
+gyp info spawn args '--generator-output',
+gyp info spawn args 'build',
+gyp info spawn args '-Goutput_dir=.'
+gyp info spawn args ]
+gyp info spawn make
+gyp info spawn args [ 'BUILDTYPE=Release', '-C', 'build' ]
+make: Entering directory '<work>/project/node_modules/p-gyp-only/build'
+  CC(target) Release/obj.target/addon/addon.o
+  SOLINK_MODULE(target) Release/obj.target/addon.node
+  COPY Release/addon.node
+make: Leaving directory '<work>/project/node_modules/p-gyp-only/build'
+gyp info ok 
+
+> p-lifecycle@1.0.0 install
+> node record.js install
+
+
+> probe-root@0.0.0 postinstall
+> node record.js postinstall
+
+
+> p-child@1.0.0 postinstall
+> node record.js postinstall
+
+
+> p-dup@1.0.0 postinstall
+> node record.js postinstall
+
+
+> p-lifecycle@1.0.0 postinstall
+> node record.js postinstall
+
+
+> p-optional-fail@1.0.0 postinstall
+> node record.js postinstall --fail
+
+p-optional-fail: failing on purpose
+npm error code 1
+npm error path <work>/project/node_modules/p-optional-fail
+npm error command failed
+npm error command <spike>/shim.js -c node record.js postinstall --fail
+npm error A complete log of this run can be found in: <work>/npm-cache/_logs/2026-12-07T12_42_01_077Z-debug-0.log

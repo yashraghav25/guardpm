@@ -13,6 +13,9 @@ coverage.*
 /bench/out/
 node_modules/
 
+# Spike scratch space
+/spike/*/.work/
+
 # Editor / OS
 .vscode/
 .idea/

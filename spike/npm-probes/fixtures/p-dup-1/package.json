@@ -1,0 +1,8 @@
+{
+  "name": "p-dup",
+  "version": "1.0.0",
+  "description": "Probe: same name as p-dup@2.0.0, installed at the top level. Tests package identification by path.",
+  "scripts": {
+    "postinstall": "node record.js postinstall"
+  }
+}

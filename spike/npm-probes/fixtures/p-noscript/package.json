@@ -1,0 +1,5 @@
+{
+  "name": "p-noscript",
+  "version": "1.0.0",
+  "description": "Control: no scripts and no binding.gyp. Must never reach the shim."
+}
