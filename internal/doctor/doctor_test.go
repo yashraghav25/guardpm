@@ -302,24 +302,3 @@ func TestNonLinuxStopsAfterPlatform(t *testing.T) {
 		t.Errorf("ran commands on a non-Linux host: %v", h.ran)
 	}
 }
-
-func TestParseBwrapVersion(t *testing.T) {
-	tests := []struct {
-		in      string
-		want    [3]int
-		wantErr bool
-	}{
-		{"bubblewrap 0.9.0\n", [3]int{0, 9, 0}, false},
-		{"bubblewrap 0.6.1", [3]int{0, 6, 1}, false},
-		{"bubblewrap 0.10", [3]int{0, 10, 0}, false},
-		{"bwrap version 0.9.0", [3]int{}, true},
-		{"bubblewrap x.y", [3]int{}, true},
-		{"", [3]int{}, true},
-	}
-	for _, tt := range tests {
-		got, err := parseBwrapVersion(tt.in)
-		if (err != nil) != tt.wantErr || got != tt.want {
-			t.Errorf("parseBwrapVersion(%q) = %v, %v; want %v, err=%v", tt.in, got, err, tt.want, tt.wantErr)
-		}
-	}
-}

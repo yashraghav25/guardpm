@@ -1,0 +1,98 @@
+package sandbox
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Result of running a sandbox.
+type Result struct {
+	ExitCode int
+	TimedOut bool // killed at the timeout; ExitCode is then -1
+	Duration time.Duration
+}
+
+// killGrace is how long Run waits for output to drain after killing bwrap.
+const killGrace = 2 * time.Second
+
+// Run starts bwrap with args and waits, killing it if it runs longer than
+// timeout. Killing bwrap ends everything inside: --die-with-parent plus the
+// sandbox's own PID namespace take every process with it, detached ones
+// included (verified in M2 P7). An error means bwrap couldn't be started.
+func Run(bwrap string, args []string, timeout time.Duration, stdout, stderr io.Writer) (Result, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bwrap, args...)
+	cmd.Env = []string{} // bwrap itself needs nothing; the sandbox gets --setenv only
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	cmd.WaitDelay = killGrace
+
+	start := time.Now()
+	err := cmd.Run()
+	r := Result{Duration: time.Since(start)}
+	var exitErr *exec.ExitError
+	switch {
+	case ctx.Err() == context.DeadlineExceeded:
+		r.TimedOut, r.ExitCode = true, -1
+	case err == nil:
+	case errors.As(err, &exitErr):
+		r.ExitCode = exitErr.ExitCode()
+	default:
+		return r, fmt.Errorf("starting %s: %w", bwrap, err)
+	}
+	return r, nil
+}
+
+// Version is a bubblewrap version.
+type Version [3]int
+
+// MinHardening is the first bubblewrap with --disable-userns (spec D18, U2).
+var MinHardening = Version{0, 8, 0}
+
+func (v Version) String() string { return fmt.Sprintf("%d.%d.%d", v[0], v[1], v[2]) }
+
+// AtLeast reports whether v >= min.
+func (v Version) AtLeast(min Version) bool {
+	for i := range v {
+		if v[i] != min[i] {
+			return v[i] > min[i]
+		}
+	}
+	return true
+}
+
+// ParseVersion parses `bwrap --version` output ("bubblewrap 0.9.0").
+func ParseVersion(out string) (Version, error) {
+	var v Version
+	fields := strings.Fields(out)
+	if len(fields) != 2 || fields[0] != "bubblewrap" {
+		return v, fmt.Errorf("unrecognised `bwrap --version` output %q", strings.TrimSpace(out))
+	}
+	parts := strings.Split(fields[1], ".")
+	if len(parts) < 2 || len(parts) > 3 {
+		return v, fmt.Errorf("unrecognised bubblewrap version %q", fields[1])
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return v, fmt.Errorf("unrecognised bubblewrap version %q", fields[1])
+		}
+		v[i] = n
+	}
+	return v, nil
+}
+
+// BwrapVersion runs `bwrap --version`.
+func BwrapVersion(bwrap string) (Version, error) {
+	out, err := exec.Command(bwrap, "--version").Output()
+	if err != nil {
+		return Version{}, fmt.Errorf("%s --version: %w", bwrap, err)
+	}
+	return ParseVersion(string(out))
+}

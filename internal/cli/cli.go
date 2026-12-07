@@ -55,6 +55,8 @@ func Run(args []string, stdout, stderr io.Writer) (code int) {
 	case "help", "-h", "--help":
 		writeUsage(stdout)
 		return ExitOK
+	case "__exec": // hidden: runs inside sandboxes, never listed in help
+		return runExec(rest, stdout, stderr)
 	}
 	for _, c := range commands {
 		if c.name == name {

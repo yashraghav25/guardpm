@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
 
 // Status of one check.
@@ -75,9 +77,6 @@ const (
 	minNpmMajor      = 7 // first npm to write lockfile v2 (spec D4)
 )
 
-// minHardeningBwrap is the first bubblewrap with --disable-userns (spec D18, U2).
-var minHardeningBwrap = [3]int{0, 8, 0}
-
 // Check runs every check against h, in order.
 func Check(h Host) Report {
 	c := &checker{h: h}
@@ -119,7 +118,7 @@ type checker struct {
 	wsl bool
 
 	bwrapPath    string
-	bwrapVersion [3]int
+	bwrapVersion sandbox.Version
 }
 
 func (c *checker) add(r Result) Result {
@@ -194,7 +193,7 @@ func (c *checker) bubblewrap() bool {
 			Fix: "reinstall bubblewrap"})
 		return false
 	}
-	v, err := parseBwrapVersion(out)
+	v, err := sandbox.ParseVersion(out)
 	if err != nil {
 		c.add(Result{Name: nameBwrap, Status: Fail, Detail: err.Error(), Fix: "reinstall bubblewrap"})
 		return false
@@ -237,7 +236,7 @@ func (c *checker) nested() bool {
 }
 
 func (c *checker) hardening() {
-	if less(c.bwrapVersion, minHardeningBwrap) {
+	if !c.bwrapVersion.AtLeast(sandbox.MinHardening) {
 		c.add(Result{Name: nameHardening, Status: Warn,
 			Detail: "unavailable with " + formatVersion(c.bwrapVersion),
 			Cause:  "--disable-userns arrived in bubblewrap 0.8.0; without it, scripts can still create their own namespaces (containment of secrets, files and network is unaffected)",
@@ -449,34 +448,4 @@ func firstLine(stderr string, err error) string {
 	return "no error output"
 }
 
-// parseBwrapVersion parses `bwrap --version` output ("bubblewrap 0.9.0").
-func parseBwrapVersion(out string) ([3]int, error) {
-	var v [3]int
-	fields := strings.Fields(out)
-	if len(fields) != 2 || fields[0] != "bubblewrap" {
-		return v, fmt.Errorf("unrecognised `bwrap --version` output %q", strings.TrimSpace(out))
-	}
-	parts := strings.Split(fields[1], ".")
-	if len(parts) < 2 || len(parts) > 3 {
-		return v, fmt.Errorf("unrecognised bubblewrap version %q", fields[1])
-	}
-	for i, p := range parts {
-		n, err := strconv.Atoi(p)
-		if err != nil {
-			return v, fmt.Errorf("unrecognised bubblewrap version %q", fields[1])
-		}
-		v[i] = n
-	}
-	return v, nil
-}
-
-func formatVersion(v [3]int) string { return fmt.Sprintf("bubblewrap %d.%d.%d", v[0], v[1], v[2]) }
-
-func less(a, b [3]int) bool {
-	for i := range a {
-		if a[i] != b[i] {
-			return a[i] < b[i]
-		}
-	}
-	return false
-}
+func formatVersion(v sandbox.Version) string { return "bubblewrap " + v.String() }

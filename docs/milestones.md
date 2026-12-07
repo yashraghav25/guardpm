@@ -253,15 +253,17 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Review focus:** strict validation. A typo in a permission name must fail, not be silently ignored.
 **Provisional commit:** `feat(policy): load, validate and save guardpm.policy.json`
 
-### M10 — Decision engine
+### M10 — Decision engine ✅
+
+**Status:** done 2026-12-07 (commit 9eb30bb). CI run 47876076796 is green. The upgrade fixture pair shows as `changed from 1.0.0`, running under 1.0.0's grants only. Decision made while building it: a name with a failed or unrun package keeps all its pins, so a blocked upgrade's approval survives for `approve`. Mutation-checked: treating any approved name as approved fails 7 unit tests and the end-to-end test.
 
 **Blocked by:** M7, M9.
 **Delivers:** `guardpm ci --plan` shows each scripted package's **status** (approved, changed or new) and its **effective permissions**.
 
-- [ ] A pure function: inventory plus policy → per-item status and permissions (D5 table)
-- [ ] A pure function: run outcomes → policy changes (auto-pin, re-pin, prune), used later in M15
-- [ ] The outer sandbox's union permissions
-- [ ] Exhaustive table-driven tests, including the same name at two versions and an integrity change with the same version
+- [x] A pure function: inventory plus policy → per-item status and permissions (D5 table)
+- [x] A pure function: run outcomes → policy changes (auto-pin, re-pin, prune), used later in M15
+- [x] The outer sandbox's union permissions
+- [x] Exhaustive table-driven tests, including the same name at two versions and an integrity change with the same version
 
 **Review focus:** the "changed" branch. It's the core upgrade defence.
 **Provisional commit:** `feat(decide): compute package status and effective permissions`
