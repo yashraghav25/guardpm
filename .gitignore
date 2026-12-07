@@ -1,0 +1,19 @@
+# Build output
+/bin/
+/dist/
+/guardpm
+
+# Go test artefacts
+*.test
+*.out
+coverage.*
+
+# Fixture / benchmark scratch
+/testdata/tmp/
+/bench/out/
+node_modules/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store

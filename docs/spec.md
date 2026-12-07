@@ -1,0 +1,438 @@
+# guardpm — MVP Specification
+
+| | |
+|---|---|
+| **Status** | Draft v1 — design settled through three grilling rounds; pending the feasibility spike (milestones M1–M3) |
+| **Date** | 2026-12-07 |
+| **Scope** | npm install-time scripts, on Linux only |
+| **Companion docs** | [milestones.md](milestones.md) · [benchmarks.md](benchmarks.md) |
+
+---
+
+## Problem Statement
+
+Running `npm install` or `npm ci` runs arbitrary code from every dependency in the tree, including indirect ones you never chose. A package's `preinstall`, `install` and `postinstall` scripts, and the `node-gyp rebuild` that npm runs implicitly for packages with a `binding.gyp`, run with **the developer's full privileges**:
+
+- They can read `~/.aws/credentials`, `~/.ssh`, `~/.npmrc`, `~/.config/gh`, `.env` files, and on WSL the whole Windows drive under `/mnt/c`.
+- They can read every environment variable. In CI that usually includes `NPM_TOKEN`, `GITHUB_TOKEN` and cloud credentials.
+- They can open any network connection, run any binary, and write anywhere the user can.
+
+Recent supply-chain attacks used exactly this. The Shai-Hulud worm and the Nx "s1ngularity" incident published a malicious patch version of a trusted package, and its install script harvested credentials and sent them out. It also used stolen npm tokens to republish itself.
+
+The existing defences are all-or-nothing:
+
+| Defence | Gap |
+|---|---|
+| `npm ci --ignore-scripts` | Breaks packages that need their scripts (esbuild, sharp, native addons) |
+| pnpm v10 / Bun allowlists | An allowlisted package gets **full** access; a hijacked trusted package is not contained |
+| Static scanners (Socket, GuardDog) | Advisory, and can be evaded |
+| Version pinning | A compromised *new* version is installed the moment someone bumps the lockfile |
+
+There is no tool that gives each package **only the permissions it needs to install**, records those permissions in the repo, and **blocks an upgrade that suddenly wants more**.
+
+## Solution
+
+`guardpm` is a command-line tool that wraps npm. It runs every dependency's install-time script inside a **Linux sandbox** with **default-deny, per-package permissions**. Permissions are recorded in a **policy file committed to the repo**, which works like a lockfile for behaviour.
+
+From the user's perspective:
+
+- `guardpm ci` replaces `npm ci`. npm still decides what gets installed, but no dependency's script can see your real home folder, your secrets, your environment variables or the network, unless that package has been granted exactly that.
+- Most packages (95%+) have no install scripts and are unaffected.
+- A package with scripts that works with no permissions is pinned automatically. Pinning never grants anything.
+- A package whose script needs more (a download host, compilers, an environment variable) fails the install with a clear report. A human then grants exactly that with `guardpm approve`, and the grant shows up in the git diff for review.
+- When a package is **upgraded**, the new version runs under the **old version's approved permissions**. If it now wants something new (for example to contact `pastebin.com` or read `~/.aws`), the install fails and says why. This is the core defence against hijacked-maintainer attacks.
+- Fake credentials (decoys) are planted where real ones normally live. Any script that reads them is **blocked outright**, because no legitimate install script touches AWS keys or SSH keys.
+- `guardpm ci --frozen-policy` fails CI if the policy would need any change, so CI can never silently accept new behaviour.
+
+---
+
+## User Stories
+
+**Developer, everyday use**
+
+1. As a developer, I want to run `guardpm ci` instead of `npm ci`, so that dependency install scripts can't steal my credentials.
+2. As a developer, I want packages without install scripts to install exactly as they would with npm, so that adopting guardpm costs me nothing for most dependencies.
+3. As a developer, I want guardpm to refuse a project with no lockfile, or with a lockfile older than version 2, and tell me how to fix it, so that the versions being sandboxed are pinned and known.
+4. As a developer, I want `guardpm install <pkg>` to add a dependency the same way `npm install <pkg>` would, but with its scripts sandboxed, so that adding packages is as safe as installing them.
+5. As a developer, I want a short, readable summary at the end of each run, so that I know what ran, under which permissions, and what was blocked.
+6. As a developer, I want `guardpm doctor` to tell me whether my machine supports the sandbox, and how to fix it if not, so that I'm not left debugging kernel features.
+7. As a developer on WSL, I want guardpm to guarantee that my Windows drive (`/mnt/c`) is never visible to any install script, so that my Windows credentials are safe too.
+8. As a developer, I want my own project's `preinstall`/`postinstall`/`prepare` scripts to keep working unsandboxed after the dependencies finish, with that clearly stated in the report, so that tools like husky keep working.
+9. As a developer, I want guardpm to fail clearly, rather than fall back to running scripts unsandboxed, whenever the sandbox can't be set up, so that a broken environment never silently removes my protection.
+
+**Developer, granting permissions**
+
+10. As a developer, I want a package whose script fails under deny-all to stop the install with the script's error output and the hosts it tried to reach, so that I can decide what to grant.
+11. As a developer, I want `guardpm approve <pkg> --net <host>` to allow a package to reach specific hosts only, so that a binary downloader can fetch from its release host and nowhere else.
+12. As a developer, I want `guardpm approve <pkg> --build-tools` to let a native addon use the compiler toolchain, so that packages like `better-sqlite3` can build.
+13. As a developer, I want `guardpm approve <pkg> --env NAME` to pass one named environment variable through to a package, so that configuration such as `SHARP_IGNORE_GLOBAL_LIBVIPS` works without exposing every variable.
+14. As a developer, I want the policy file to list only packages that have install scripts, so that it stays short enough to review.
+15. As a developer, I want the policy file to be sorted and stably formatted, so that each change appears as a minimal, readable git diff.
+16. As a developer, I want automatic policy changes (pinning a version) to never grant a permission, so that only a deliberate `approve` widens what a package can do.
+
+**Developer, upgrades**
+
+17. As a developer, I want an upgraded package to run under the permissions approved for its previous version, so that a hijacked patch release can't quietly gain network or file access.
+18. As a developer, I want the report to say clearly "this package's new version needs permissions the old one didn't", so that I can review the upgrade before trusting it.
+19. As a developer, I want an upgrade that runs fine under the old permissions to be re-pinned automatically, with only the version and hash changing in the diff, so that routine upgrades don't need manual work.
+20. As a developer, I want a package whose contents changed but whose version number didn't (a different `integrity` hash) to be treated like an upgrade, so that a re-published or tampered tarball is noticed.
+
+**Security**
+
+21. As a security-minded developer, I want every dependency script to run with a fake home folder containing decoy credentials, so that credential harvesting finds nothing real.
+22. As a security-minded developer, I want any read of a decoy AWS, SSH, GitHub, gcloud, Docker or git credential to fail the whole install as a hard block, so that a credential-stealing package is stopped even though it got nothing real.
+23. As a security-minded developer, I want a read of the decoy `~/.npmrc` to produce a warning rather than a block, so that legitimate tools that read npm's config don't cause false alarms.
+24. As a security-minded developer, I want any decoy token seen in network traffic to be a hard block, so that an attempted exfiltration is caught.
+25. As a security-minded developer, I want scripts to start with a clean environment containing only safe variables plus decoy tokens, so that CI secrets in environment variables can't be read.
+26. As a security-minded developer, I want a script to only be able to run `node`, `sh` and basic shell utilities unless it's granted build tools, so that it can't run `curl`, `git` or a binary it downloaded.
+27. As a security-minded developer, I want each script to be able to write only to its own package folder, so that it can't tamper with other packages, my project source, or my shell startup files.
+28. As a security-minded developer, I want each script killed after a time limit, with all its child processes, so that delayed or background payloads can't outlive the install.
+29. As a security-minded developer, I want guardpm to fail the install if npm ran any install script that didn't go through guardpm's per-package sandbox, so that a change in npm's behaviour can't silently bypass the per-package policy.
+
+**CI maintainer**
+
+30. As a CI maintainer, I want `guardpm ci --frozen-policy` to fail the pipeline if the policy file would change in any way, so that new behaviour is only ever approved by a human in a reviewed commit.
+31. As a CI maintainer, I want a machine-readable JSON report and well-defined exit codes, so that pipelines and bots can act on the result.
+32. As a CI maintainer, I want guardpm to work on GitHub Actions' `ubuntu-24.04` runner without sudo, so that adopting it is a one-line change to the workflow.
+
+**Reviewer**
+
+33. As a code reviewer, I want every permission grant to appear in the policy file diff, with an optional note explaining why, so that I can review grants like code.
+34. As a reviewer, I want to see in the report which packages ran with network access and which hosts they actually contacted, so that I can judge whether a grant is still needed.
+
+---
+
+## Implementation Decisions
+
+### D1. Platform and verified toolchain
+
+The MVP is **Linux only**. Development happens in WSL2 Ubuntu, and CI runs on GitHub Actions `ubuntu-24.04`. Native Windows and macOS sandboxing are out of scope.
+
+Developer environment, verified 2026-12-07:
+
+| Component | Version |
+|---|---|
+| Distro | Ubuntu 24.04.5 LTS (WSL2), x86_64 |
+| Kernel | 6.18.58.1-microsoft-standard-WSL2 |
+| Go | 1.27.4 (`/usr/local/go`) |
+| Node | 26.14.0 LTS (`/usr/local/bin/node`, installed from the official tarball with its checksum verified; not snap) |
+| npm | 11.21.3 (the Linux npm bundled with Node; the Windows PATH is no longer appended inside WSL) |
+| bubblewrap | 0.9.0 |
+| gcc / make / python3 | 13.3.0 / 4.3 / 3.12.3 |
+| Other tools | strace, git |
+| Repository location | `~/projects/guardpm` inside Ubuntu, deliberately not under `/mnt/c` |
+
+Sandbox feasibility results so far:
+
+| Check | WSL2 result | GitHub `ubuntu-24.04` |
+|---|---|---|
+| Unprivileged user and network namespaces | ✅ Work without sudo | ⏳ Spike M3 |
+| AppArmor restriction on unprivileged user namespaces | Not active | **Active**, so this is the main risk for nesting |
+| bwrap sandbox: no network, real home and `/mnt/c` hidden | ✅ | ⏳ M3 |
+| **bwrap nested inside bwrap** | ✅ Works (checked twice) | ⏳ M3 |
+| Inner sandbox has no network | ✅ | ⏳ M3 |
+| Node runs inside the sandbox | ✅ | ⏳ M3 |
+| Landlock | ABI 7 reported by an earlier check; not yet confirmed together with bwrap | ⏳ M2/M3 |
+| Nesting with a seccomp filter on the outer sandbox | ⏳ Spike M2 | ⏳ M3 |
+| Landlock exec rules inside a nested bwrap | ⏳ Spike M2 | ⏳ M3 |
+
+**Go/no-go gate.** Milestones M1–M3 are a spike: tests only, no product code. Their results are written back into this table and into D13. If nesting works on both platforms, the nested design (D3) stands. If not, the broker fallback (D13) replaces nesting.
+
+### D2. Language and packaging
+
+guardpm is written in **Go** and builds as a single static binary. It depends only on `bwrap` being installed on the system. It uses the standard library plus `golang.org/x/sys/unix` for Landlock and other syscalls. Any further dependency has to be justified in its milestone.
+
+### D3. Architecture: the hybrid pipeline
+
+guardpm never decides *what* to install or *in what order* scripts run; npm does that. guardpm only decides *how each script is confined*.
+
+```
+your machine (host)
+├── guardpm (orchestrator, proxy, decoy watcher)
+│
+├── Phase 1  npm ci --ignore-scripts          ← on the host; no package code runs
+│
+└── Phase 3  OUTER sandbox (bwrap)            ← fake home, no real secrets, network only via proxy
+             └── npm rebuild --script-shell=<guardpm shim>
+                  └── guardpm shim (once per script, possibly in parallel)
+                       └── INNER sandbox (bwrap + Landlock)   ← this package's permissions only
+                            └── sh -c "<the package's script>"
+```
+
+**Phases of `guardpm ci`:**
+
+0. **Preflight.** Require `package.json` plus `package-lock.json` with `lockfileVersion` ≥ 2. Refuse anything outside MVP scope (D14). Check sandbox support (the same checks as `doctor`). Refuse to run as root.
+1. **Fetch.** Run `npm ci --ignore-scripts` on the host. This uses the network and the user's real npm configuration, so private registries keep working, but no package code runs.
+2. **Inventory and decide.** Read the lockfile to list every package with `hasInstallScript: true` (D4). Look up each one in the policy (D5) to get its effective permissions and status.
+3. **Run scripts.** Prepare per-package decoy homes, proxy sockets and the run log, then start the outer sandbox running `npm rebuild` with guardpm's shim as the script shell. For each script, the shim starts an inner sandbox with that package's permissions (D6–D10).
+4. **Completeness check.** Compare the packages the shim actually saw with the inventory from phase 2 (D11).
+5. **Root project scripts.** If everything passed, run the project's own lifecycle scripts **unsandboxed** on the host, in npm's order (`preinstall`, `install`, `postinstall`, `prepare`), and say so in the report.
+6. **Policy update and report.** Write automatic pins (D5), render the report, and exit with the right code (D12).
+
+**`guardpm install <pkg…>`** runs `npm install <pkg…> --ignore-scripts` on the host. That updates `package.json` and the lockfile without running any package code. It then continues from phase 2. `npm rebuild` re-runs all packages' scripts, not only the new ones. That's safe, because approved packages run under their own policy, but slower. Running only the new packages is a later optimisation.
+
+**Why the hybrid:** npm keeps its exact script behaviour (ordering, `npm_*` variables, the implicit `node-gyp rebuild`, optional dependencies, bin links), so guardpm doesn't reimplement it. If routing through the shim ever fails, the script still runs inside the outer sandbox, with no secrets and only allowlisted network, so it fails closed. The completeness check turns that kind of silent routing failure into an error.
+
+**Accepted cost:** the outer sandbox has the **union** of every package's granted permissions (D8). A script that bypassed the shim would get that union, which is bounded and contains no secrets, rather than its own narrower policy.
+
+### D4. Lockfile inventory
+
+- The source of truth is `package-lock.json`, `lockfileVersion` 2 or 3, read from its `packages` map.
+- Each entry gives the install path, name, version, `integrity` and `hasInstallScript`.
+- A package is **scripted** when the lockfile marks `hasInstallScript: true`. The spike (M1) confirms that packages with only a `binding.gyp` are marked too. If they aren't, the inventory also checks for `binding.gyp` in the installed package folder.
+- The same package name can appear several times at different paths and versions. Each install path is a separate inventory item.
+- Out-of-scope dependency sources make guardpm refuse to run: git dependencies, remote tarball URLs, `file:` links outside the project, and workspaces (D14). There is one exception: `file:` tarballs inside the project are allowed for guardpm's own test fixtures. This is a deliberate test seam.
+
+### D5. Policy file and decision rules
+
+**File:** `guardpm.policy.json` at the repo root, committed. It's JSON with keys sorted and a stable two-space indent, so diffs stay minimal.
+
+| Field | Meaning |
+|---|---|
+| `schemaVersion` | `1` |
+| `packages` | Map from **package name** to an entry. Only scripted packages appear. |
+| `packages.<name>.pins` | List of approved `{ version, integrity }` pairs. A name can have several pins when several versions are installed. `integrity` is copied from the lockfile; guardpm computes no hashes of its own. |
+| `packages.<name>.permissions.network` | List of allowed hostnames. Empty means no network. There is no wildcard and no "any host". |
+| `packages.<name>.permissions.buildTools` | Boolean: whether compilers and build tools may be executed (D7) |
+| `packages.<name>.permissions.env` | List of extra environment variable names to pass through (D9) |
+| `packages.<name>.note` | Optional free text written by the human approver |
+
+Permissions belong to the **package name**, not to a specific version. That's what makes "the new version runs under the old version's permissions" work.
+
+**Status of each scripted package for a run** (a pure function of the inventory item and the policy):
+
+| Status | Condition | Runs with | If the script succeeds with no violations | If it fails or trips a rule |
+|---|---|---|---|---|
+| `approved` | `{version, integrity}` is pinned | Its permissions | ✅ OK | ❌ Blocked |
+| `changed` | Name is in the policy, but this `{version, integrity}` isn't pinned | The name's existing permissions | ✅ **Re-pinned automatically**; the report flags it as changed | ❌ Blocked, reported as "needs new permissions" |
+| `new` | Name isn't in the policy | **Deny-all** | ✅ **Pinned automatically** with empty permissions | ❌ Blocked, reported as "needs approval" |
+
+**Rules:**
+- Automatic policy changes never grant a permission. Only `approve` grants permissions.
+- Pins whose packages are no longer installed are removed automatically. Removal only ever narrows the policy.
+- With `--frozen-policy`, any automatic policy change counts as a failure (exit code 1), and the policy file is left untouched.
+
+**`guardpm approve <name> [--net HOST]… [--build-tools] [--env NAME]… [--note TEXT]`:**
+- Adds the given grants to `<name>` and pins every currently installed `{version, integrity}` of that name.
+- It doesn't run anything. The next `guardpm ci` checks whether the grant is enough.
+- Running it again adds to the existing grants. Removing grants is done by editing the file by hand, which shows up as a reviewable diff.
+
+### D6. Outer sandbox
+
+The outer sandbox is a bubblewrap sandbox that runs `npm rebuild --script-shell=<shim>`:
+
+- **Read-only:** `/usr`, `/lib*`, `/bin`, `/etc/ssl` / CA certificates, `/etc/passwd` and `/etc/group` (minimal), the `node` and `npm` installation, the guardpm binary, the project's `package.json` and `package-lock.json`.
+- **Read-write:** the project's `node_modules`, and guardpm's run folder (logs, sockets and per-package decoy homes, prepared on the host in a private temporary folder).
+- **Fake `HOME`:** the outer decoy home (D10). It contains the credential decoys but **no `.npmrc`**, because npm reads `~/.npmrc` at startup and that would trigger the warning on every run. npm is pointed at a minimal guardpm-generated config (`npm_config_userconfig`), with no registry credentials since `npm rebuild` needs no network, and at a cache folder (`npm_config_cache`), both in the run folder.
+- **Never mounted:** the real home folder, `/mnt` (the Windows drive on WSL), `/root`, `/run/user`, the Docker socket, `/var/run`, and the project folder apart from the paths listed above. That keeps project source and `.env` files invisible.
+- **Namespaces:** all unshared, including network. The only route to the network is the proxy socket (D8).
+- **Lifetime:** `--die-with-parent`, and `--new-session` so a script can't inject keystrokes into the terminal (TIOCSTI). The outer sandbox has its own PID namespace, so killing it kills every descendant.
+- **Hardening that must stay off for nesting:** the outer sandbox must still allow creating user namespaces, so `--disable-userns` stays off. Seccomp hardening (post-MVP) has to keep inner-sandbox creation working, and spike M2 tests whether it does.
+
+### D7. Inner sandbox (one per script)
+
+The shim starts the inner sandbox. It's a nested bwrap, followed by guardpm's internal `__exec` helper, which applies Landlock and then runs `sh -c "<script>"`.
+
+**Identifying the package:**
+- The shim identifies the package from the **working directory npm gives it**, mapped to an install path from the inventory. It cross-checks that against `npm_package_name` and `npm_package_version`.
+- Both come from npm, not from package code.
+- If the shim can't identify the package, or the two don't match, it refuses to run the script, and the install fails.
+
+**Filesystem view (default, no permissions granted):**
+
+| Access | Paths |
+|---|---|
+| Read-only | System libraries and binaries (`/usr`, `/lib*`, `/bin`), CA certificates, the `node` binary, the **rest of `node_modules`** (so the script can load its own dependencies) |
+| Read-write | **Its own package folder only**, and a private, empty `/tmp` |
+| Fake `HOME` | This package's own decoy home (D10) |
+| Never visible | Real home, `/mnt`, project source and `.env` files, other packages' decoy homes, guardpm's run log |
+
+**Which programs it can run** is enforced with **Landlock**'s execute right, applied by `__exec` before it hands over to the script:
+- **Default:** `node`, `sh`, and a fixed list of basic shell utilities (`cat`, `cp`, `mv`, `rm`, `mkdir`, `ln`, `chmod`, `ls`, `echo`, `test`, `sed`, `grep`, `tar`, `gzip`, `uname`, `env`, `which`).
+- **`buildTools`:** adds `gcc`/`g++`/`cc`/`c++`, `ld`/`as`, `make`, `python3`, `ar`, `pkg-config`, and `node-gyp` as installed in `node_modules`.
+- Landlock also restricts filesystem **writes** to the paths above, as a second layer behind the bind mounts.
+- **Fallback** (if spike M2 shows Landlock doesn't work inside a nested bwrap): restrict programs by simply not mounting them in the inner sandbox, and record that in the report. That's weaker, because a downloaded binary in the package folder could still run.
+
+**Limits:**
+- Each script gets a timeout, **10 minutes by default** and configurable with `--script-timeout`. When it expires, the whole inner sandbox is killed, including its PID namespace.
+- Every inner sandbox uses `--die-with-parent`, so nothing outlives the install.
+
+### D8. Network: the filtering proxy
+
+- Neither sandbox has a network interface other than loopback.
+- **guardpm runs a proxy on the host** that supports HTTP `CONNECT` (for HTTPS) and plain HTTP requests.
+- **One Unix socket per scripted package**, plus one for the outer sandbox. All are created on the host before phase 3. The socket a connection arrives on tells the proxy which package it is.
+- The shim bind-mounts **only that package's socket** into its inner sandbox. Inside, guardpm's internal `__forward` helper listens on a loopback TCP port and forwards to the socket.
+- `HTTP_PROXY`, `HTTPS_PROXY`, `npm_config_proxy` and `npm_config_https_proxy` point at that loopback port. A script that ignores proxy variables can't connect at all, so it fails closed.
+- **Allowlist check:** the requested hostname must exactly match one of the package's `permissions.network` hosts. The outer socket allows the union of all packages' hosts.
+- **No TLS interception.** For HTTPS the proxy sees only the destination hostname, never the content. The proxy resolves DNS itself, and there is no DNS inside the sandboxes.
+- **Every connection is logged** with package, host, and allowed or denied. Denied hosts appear in the report as "tried to contact", which is the main hint for an `approve --net`.
+- **Decoy scanning:** plain-HTTP request lines, headers and bodies, and every requested hostname, are scanned for decoy token values. A match is a hard block (D10).
+
+Known limitation: the outer socket's union allowlist means any process inside the outer sandbox can reach any host that *some* package is allowed. See D3, "Accepted cost".
+
+### D9. Environment variables
+
+Every inner sandbox starts from an **empty environment** (`--clearenv`). It then gets only:
+- `PATH`, set to the allowed tool locations
+- npm's own `npm_*` lifecycle variables, as passed to the shim
+- `HOME` (the decoy home), `TMPDIR=/tmp`, `LANG`/`LC_ALL`
+- the proxy variables (D8)
+- **decoy** `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `GITHUB_TOKEN`, `NPM_TOKEN`, `NODE_AUTH_TOKEN`
+- variables named in that package's `permissions.env`, copied from the environment guardpm itself was started with
+
+The outer sandbox follows the same rule, using the union of all `permissions.env` names.
+
+### D10. Decoy credentials and their detection
+
+**Decoy homes.** For each run, guardpm creates a decoy home for the outer sandbox and one per scripted package. Each contains realistic-format fake credentials with **unique canary values for that run and package**:
+
+| Decoy | Read → |
+|---|---|
+| `.aws/credentials`, `.aws/config` | **Hard block** |
+| `.ssh/id_ed25519`, `.ssh/id_rsa` | **Hard block** |
+| `.config/gh/hosts.yml` | **Hard block** |
+| `.config/gcloud/application_default_credentials.json` | **Hard block** |
+| `.docker/config.json` | **Hard block** |
+| `.git-credentials` | **Hard block** |
+| `.npmrc` (harmless config plus a decoy `_authToken`; per-package homes only, see D6) | **Warning** |
+| Decoy token value seen in network traffic (D8) | **Hard block** |
+
+**How reads are detected.** guardpm watches every decoy file **from the host** with inotify, for opens and reads. The decoy homes are ordinary host folders bind-mounted into the sandboxes, so a script can't hide its reads from the watcher.
+
+**Hard block means:** guardpm kills the outer sandbox immediately (which ends every script), marks the package as `violation`, fails the install, and lists the decoy files the package touched. Because the decoys contain nothing real, it doesn't matter that detection happens a moment after the read.
+
+### D11. Completeness check
+
+- The shim appends one line per invocation (package path, lifecycle event, start, exit code) to the run log, using atomic append-only writes. That makes it safe when npm runs scripts in parallel.
+- After `npm rebuild` exits, guardpm checks that **every scripted package in the inventory has at least one shim entry**, and that **every shim entry matches an inventory item**. Any mismatch fails the install with "script routing mismatch".
+- **What this guards against:** *accidental* routing failures, such as an npm change that stops using `script-shell` for some code path. It is **not** proof against an attacker. A script that bypassed the shim runs inside the outer sandbox and could write fake log lines. That case is limited by the outer sandbox's protections (D6, D8–D10), not by this check.
+
+### D12. Commands, report and exit codes
+
+| Command | Purpose |
+|---|---|
+| `guardpm ci [--frozen-policy] [--json FILE] [--script-timeout DUR] [--plan]` | Clean install from the lockfile. `--plan` stops after phase 2 and prints each scripted package with its status and effective permissions. |
+| `guardpm install <pkg…> [same flags]` | Add dependencies with no package code running, then the same pipeline |
+| `guardpm approve <name> [--net HOST]… [--build-tools] [--env NAME]… [--note TEXT]` | Grant permissions and pin the installed versions |
+| `guardpm doctor` | Check the environment: OS and kernel, bwrap present and version, unprivileged and nested user namespaces, the AppArmor restriction, Landlock ABI, node and npm versions and paths, not running as root, project not under `/mnt`. Every failed check comes with how to fix it. |
+| `guardpm version` | Print the version |
+
+`__shim`, `__exec` and `__forward` are hidden internal subcommands of the same binary.
+
+**The human report** contains:
+- totals: packages installed, packages with scripts, and how many are approved, changed, new, blocked
+- one line per scripted package: status, effective permissions, result, run time
+- for blocked packages: the reason, the last 30 lines of the script's output, any denied hosts, and any decoy files touched
+- whether the completeness check passed
+- which root project scripts ran **unsandboxed**
+- what changed in the policy file, or what would have changed under `--frozen-policy`
+
+`--json` writes the same information to a file as stable, versioned JSON.
+
+**Exit codes:**
+
+| Code | Meaning |
+|---|---|
+| 0 | Success |
+| 1 | Blocked: violation, needs approval, routing mismatch, or a policy change under `--frozen-policy` |
+| 2 | Environment or usage error: unsupported setup, no or old lockfile, out-of-scope dependency, running as root |
+| 3 | Internal error |
+
+### D13. Fallback design if nesting fails: the broker
+
+If spike M3 shows that bwrap can't run nested on GitHub's `ubuntu-24.04` runner without sudo, the shim doesn't start inner sandboxes itself:
+- It asks the **guardpm broker** on the host to start them, over a Unix socket.
+- The per-package sandboxes then run **next to** the outer sandbox rather than inside it, and the outer sandbox can block user namespaces entirely.
+- **The broker must never trust the command it's sent.** It takes only the install path and lifecycle event from the shim, and then itself:
+  - checks the path against the inventory
+  - reads the script from that package's `package.json` on disk, or applies npm's implicit `node-gyp rebuild` rule
+  - runs only that script
+- Everything else (D4–D12) stays the same. Choosing this fallback adds milestones (see milestones.md) but doesn't change the spec's behaviour.
+
+**Spike outcome:** _to be filled in by M3 — GO nested / GO broker / NO-GO._
+
+### D14. Out-of-scope inputs are refused, not ignored
+
+`guardpm ci` and `guardpm install` exit with code 2 and explain why when the project has:
+- no lockfile, or a lockfile older than version 2
+- npm workspaces
+- dependencies from git, remote tarball URLs, or `file:` links outside the project
+- `node_modules` that is a symlink, or a project folder under `/mnt`
+
+guardpm also refuses to run as root.
+
+### D15. Module structure
+
+These are deep modules with small interfaces. Logic is kept pure wherever possible, so it can be tested without Linux sandboxing.
+
+| Module | Responsibility | Pure? |
+|---|---|---|
+| **lockfile** | Parse the lockfile into an inventory of scripted packages; detect out-of-scope inputs | Yes |
+| **policy** | Load, validate and save the policy file (stable format); apply approves, pins and prunes | Yes (plus file I/O) |
+| **decide** | Inventory plus policy → per-package status and effective permissions; outcome after the run → policy changes | Yes |
+| **sandbox** | Permissions and paths → bwrap arguments, for the outer and inner sandboxes | Yes |
+| **landlock** | Apply the execute and write rules in `__exec` | No (syscalls) |
+| **proxy** | Per-package socket listeners, allowlist check, decoy scanning, connection log | No (network) |
+| **decoy** | Generate decoy homes and canaries; inotify watcher reporting events by tier | No (fs) |
+| **shim** | Identify the package, cross-check it, start the inner sandbox, append to the run log | No |
+| **run** | Orchestrate phases 0–6, timeouts, killing everything on a hard block | No |
+| **report** | Run results → human text and JSON | Yes |
+| **cli** | Parse flags, dispatch commands, map results to exit codes | Mostly |
+| **doctor** | Environment checks with how-to-fix messages | No |
+
+---
+
+## Testing Decisions
+
+**What makes a good test here:** it checks external behaviour, meaning what a script *could or couldn't do* and what the user *sees*, not internal function calls. Security properties are always tested by a **real script attempting the forbidden action inside a real sandbox**, never by inspecting bwrap arguments alone.
+
+**Seams, highest first:**
+1. **The CLI against fixture projects (primary seam).** Each test project is a folder with a `package.json`, a lockfile and **local `file:` tarball dependencies** built from fixture sources. No registry or internet is needed. The test runs the real `guardpm` binary and checks the exit code, the JSON report, the policy file, and side-effect markers.
+2. **Pure module tests** for `lockfile`, `policy`, `decide`, `sandbox` (argument building) and `report`. These are table-driven, with golden files for report text and policy formatting.
+3. **Sandbox property tests:** run the inner sandbox directly, without npm, around probe scripts that try each forbidden action. This catches regressions in the sandbox itself independently of npm.
+
+**Fixture packages** (in the repo, reused by the benchmarks):
+- Benign: `no-script`, `writes-own-dir`, `reads-own-deps`, `native-addon` (binding.gyp only), `downloads-binary` (needs one host, served by a local test server), `needs-env`, `slow-script`.
+- Hostile probes: `reads-aws-decoy`, `reads-npmrc`, `exfil-http-canary`, `contacts-unlisted-host`, `execs-curl`, `writes-outside-own-dir`, `reads-real-home`, `reads-mnt`, `forks-background`, `exceeds-timeout`.
+- Upgrade pairs: `pkg@1.0.0` benign and `pkg@1.0.1` with new behaviour.
+
+**Test categories and where they run:**
+
+| Category | Go build tag | Runs on |
+|---|---|---|
+| Unit (pure modules) | none | Anywhere, including Windows |
+| Integration (needs Linux, bwrap, Landlock) | `integration` | WSL and GitHub `ubuntu-24.04` |
+
+CI runs both on every push. The test-only local HTTP server (the fake download host and exfiltration sink) is part of the test helpers and listens on loopback only.
+
+**Prior art:** none in the repo yet, since this is a new codebase. Use Go's standard `testing` package with table-driven tests and `testdata/` golden files. No test framework.
+
+---
+
+## Out of Scope (MVP)
+
+- **pip/PyPI.** That's a separate, later spec. Its threats differ: sdist builds and `.pth` files.
+- yarn, pnpm and bun. npm workspaces. Git and remote-tarball dependencies.
+- Native Windows or macOS sandboxing. WSL2 is the Windows story.
+- **Import-time and runtime protection.** Code that runs when your app `require()`s a package isn't sandboxed. guardpm protects the *install* only.
+- Seccomp hardening of either sandbox (first post-MVP milestone).
+- TLS interception, and an "any host" network permission.
+- Automatically suggesting policies by tracing syscalls (strace/eBPF).
+- Package reputation scoring and vulnerability databases.
+- Only re-running new packages' scripts in `guardpm install` (an optimisation).
+- Distribution: release binaries, Homebrew/apt packages, a GitHub Action.
+
+## Further Notes
+
+**Known limitations, to be stated in the README:**
+1. A package granted a host can send data *to that host*, and over HTTPS guardpm can't see what it sends.
+2. The outer sandbox has the union of all grants (D3).
+3. The completeness check catches accidental routing failures, not deliberate ones (D11).
+4. `node -e` and anything else `node` can do in JavaScript is allowed. Program restrictions stop *new binaries*, not JavaScript. Containment comes from the filesystem view, network and environment rules.
+5. Malicious code planted in a package's own files runs later, when your app imports it. That's out of scope.
+6. Decoys can be told apart from real credentials by a clever enough attacker. The goal isn't to fool them, but to make sure real secrets are never reachable.
+
+**Security posture: fail closed everywhere.** guardpm never falls back to unsandboxed execution. A missing bwrap, missing Landlock (unless the M2 fallback is chosen), a failed namespace setup, an unknown package or a socket error all stop the install with code 2 or 1.
+
+**Post-MVP order (provisional):** seccomp hardening → the broker (if it isn't already needed) → pip spec → only-new-packages optimisation for `install` → policy suggestions from tracing → a published GitHub Action.

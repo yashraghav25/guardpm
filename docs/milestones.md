@@ -1,0 +1,494 @@
+# guardpm — MVP Milestones
+
+Companion to [spec.md](spec.md). Benchmarks come after M28 and are in [benchmarks.md](benchmarks.md).
+
+## How we work
+
+- **One milestone = one commit.** Claude implements a milestone, then stops and hands over a ready-to-paste commit message (Conventional Commits). You review, commit and push. Claude starts the next milestone only when you say so.
+- **No artificial line caps.** Code is written at normal quality. Milestones are kept small by slicing finely, not by squeezing code.
+- **Every commit builds and passes its tests** on its own (`go vet`, unit tests, and integration tests on WSL).
+- **Vertical slices:** where possible, each milestone makes something work end-to-end that you can demo or verify, rather than adding one layer in isolation.
+- Each milestone lists **Blocked by** (what must be committed first), **Delivers** (what works afterwards), **Acceptance criteria**, **Review focus** (where to look hardest), and a **provisional commit title**. The final commit message is given when the milestone is ready.
+
+## Overview
+
+| # | Milestone | Blocked by | Phase |
+|---|---|---|---|
+| M0 | Design docs and project skills | — | Docs |
+| M1 | Spike: npm behaviour probes | M0 | Spike |
+| M2 | Spike: sandbox primitives on WSL | M0 | Spike |
+| M3 | Spike: CI run and go/no-go | M1, M2 | Spike |
+| M4 | Go module skeleton, `version`, CI workflow | M3 | Foundation |
+| M5 | `guardpm doctor` | M4 | Foundation |
+| M6 | Test fixtures and end-to-end harness | M4 | Foundation |
+| M7 | Lockfile inventory and `ci --plan` | M6 | Inventory |
+| M8 | Fetch phase: preflight and `npm ci --ignore-scripts` | M5, M7 | Inventory |
+| M9 | Policy file: load, validate, save | M4 | Policy |
+| M10 | Decision engine: statuses in `--plan` | M7, M9 | Policy |
+| M11 | Inner sandbox: filesystem view, clean environment, limits | M6 | Sandbox |
+| M12 | Outer sandbox running `npm rebuild` with a pass-through shim | M8, M11 | Sandbox |
+| M13 | Shim starts per-package inner sandboxes | M10, M12 | Sandbox |
+| M14 | Run log and completeness check | M13 | Sandbox |
+| M15 | Outcomes: auto-pin, re-pin, prune, `--frozen-policy` | M14 | Policy |
+| M16 | `guardpm approve` | M15 | Policy |
+| M17 | Landlock program restrictions and `buildTools` | M16 | Permissions |
+| M18 | Filtering proxy (standalone) | M4 | Network |
+| M19 | Network wired into the sandboxes; `--net` grants | M16, M18 | Permissions |
+| M20 | Environment variable grants | M16 | Permissions |
+| M21 | Decoy homes and decoy environment tokens | M13 | Decoys |
+| M22 | Decoy watcher: warnings, hard blocks, kill switch | M21, M15 | Decoys |
+| M23 | Canary scanning in the proxy | M19, M22 | Decoys |
+| M24 | Root project scripts (unsandboxed phase) | M15 | Pipeline |
+| M25 | Full report and `--json` | M23, M24 | UX |
+| M26 | `guardpm install <pkg>` | M25 | UX |
+| M27 | Concurrency, interrupts and cleanup hardening | M26 | Hardening |
+| M28 | README, CI usage guide, known limitations | M27 | Docs |
+| M13-B / M13-C | Broker fallback *(only if M3 says GO broker)* | M12 | Conditional |
+
+Some work can happen in any order: M9 and M18 depend only on M4, and M11 only on M6. The table order is the recommended order.
+
+---
+
+## M0 — Design docs and project skills
+
+**Blocked by:** none.
+**Delivers:** the agreed design in the repo, before any code.
+
+- [ ] `docs/spec.md`, `docs/milestones.md`, `docs/benchmarks.md`
+- [ ] `.claude/skills/` (grill-me, grilling, to-spec, to-tickets) with `SOURCE.txt` recording where they came from
+- [ ] A `.gitignore` for Go build output
+
+**Review focus:** do the spec's decisions D1–D15 match what we agreed?
+**Provisional commit:** `docs: add MVP spec, milestones and benchmark plan`
+
+---
+
+## Spike phase (M1–M3)
+
+Spike code lives in `spike/` and is **throwaway**. It's kept in git as evidence, but product code never imports it. Results go into `docs/spike-results.md` and the tables in spec D1/D13.
+
+### M1 — Spike: npm behaviour probes
+
+**Blocked by:** M0.
+**Delivers:** evidence for every npm behaviour the hybrid relies on.
+
+Probe projects use local `file:` tarball packages whose scripts just record what they see. A recording shim stands in for guardpm and logs its arguments, working directory, environment and timing.
+
+- [ ] `npm rebuild --script-shell=<shim>` routes **every** `preinstall`, `install` and `postinstall` script through the shim, and shows the exact form of the call (e.g. `<shim> -c "<cmd>"`)
+- [ ] A package with **only a `binding.gyp`**: is it marked `hasInstallScript` in the lockfile? Does its implicit `node-gyp rebuild` go through the shim?
+- [ ] `file:` tarball dependencies record `hasInstallScript` and `integrity` in the lockfile (this confirms the test seam)
+- [ ] Does `npm rebuild` run the **root project's** own lifecycle scripts? (The spec assumes not.)
+- [ ] Which working directory and `npm_*` variables the shim receives, and whether they're enough to identify the package (D7)
+- [ ] Does npm run scripts **in parallel**? Record the overlap observed.
+- [ ] Does `npm ci --ignore-scripts` run any package code at all? Does `npm rebuild` need network or registry access?
+- [ ] Behaviour when an optional dependency's script fails
+- [ ] Results recorded in `docs/spike-results.md`
+
+**Review focus:** whether each finding is backed by an actual probe log, not an assumption.
+**Provisional commit:** `spike: probe npm script routing through script-shell`
+
+### M2 — Spike: sandbox primitives on WSL
+
+**Blocked by:** M0 (can run alongside M1).
+**Delivers:** evidence that every sandbox building block works **combined, the way the spec uses them**.
+
+- [ ] Nested bwrap with the planned flags (`--unshare-all`, `--die-with-parent`, `--new-session`, `--clearenv`, its own `/proc`) on both layers
+- [ ] Landlock ABI confirmed by syscall, and an **execute restriction applied inside a nested bwrap** blocks a binary that isn't allowed while `node` and `sh` still work (a tiny throwaway Go program)
+- [ ] Landlock execute rules versus the ELF loader and shared libraries: does allowing `node` but not `/lib` break `node`?
+- [ ] A minimal **seccomp filter on the outer sandbox** (blocking e.g. `ptrace`) still allows the inner bwrap to start
+- [ ] A Unix socket bind-mounted through **both** layers is reachable from the inner sandbox through a loopback forwarder
+- [ ] **inotify on the host** sees a read of a bind-mounted decoy file done from inside the inner sandbox
+- [ ] Killing the outer sandbox kills background processes started inside the inner one (PID namespaces)
+- [ ] Startup time of an outer plus inner sandbox (p50 and p95 over 100 runs)
+- [ ] Results recorded in `docs/spike-results.md`
+
+**Review focus:** the Landlock + nesting result and the seccomp + nesting result. These decide the D7 fallback.
+**Provisional commit:** `spike: verify nested bwrap, landlock, seccomp and inotify on WSL`
+
+### M3 — Spike: CI run and go/no-go
+
+**Blocked by:** M1, M2.
+**Delivers:** the go/no-go decision.
+
+- [ ] A GitHub Actions workflow runs the M1 and M2 probes on `ubuntu-24.04` **without sudo or sysctl changes** (you create the GitHub repo and push)
+- [ ] If nesting fails there, record the exact error and the AppArmor state, and test whether `bwrap`'s own AppArmor profile changes the outcome
+- [ ] Spec D1's table is filled in for the CI column, and D13's "Spike outcome" is set to **GO nested**, **GO broker** or **NO-GO**, with reasons
+- [ ] If the outcome is GO broker: milestones M13-B and M13-C replace M13 (see the end of this file)
+
+**Review focus:** the decision paragraph in the spec.
+**Provisional commit:** `spike: run sandbox probes on GitHub Actions and record go/no-go`
+
+---
+
+## Foundation (M4–M6)
+
+### M4 — Go module skeleton, `version`, CI workflow
+
+**Blocked by:** M3.
+**Delivers:** a building, tested binary and CI from day one.
+
+- [ ] A Go module with a `cmd/guardpm` entry point and an `internal/` package layout matching spec D15. Only packages that are actually used exist.
+- [ ] `guardpm version` and `guardpm help`. Unknown commands exit with code 2.
+- [ ] The exit-code constants from D12
+- [ ] A GitHub Actions workflow with a **unit** job (`go vet`, `go test ./...`) and an **integration** job (`-tags integration`, installs bubblewrap) on `ubuntu-24.04`. Neither job uses sudo for anything except apt.
+- [ ] A `Makefile` (or `justfile`) with `build`, `test` and `test-integration`
+
+**Review focus:** the package layout. It's hard to change later.
+**Provisional commit:** `feat: scaffold guardpm CLI with version command and CI`
+
+### M5 — `guardpm doctor`
+
+**Blocked by:** M4.
+**Delivers:** users can check whether their machine is supported.
+
+- [ ] Checks: Linux, kernel version, bwrap present and its version, unprivileged user namespaces, **nested** namespaces, AppArmor restriction state, Landlock ABI, node and npm found (and not under `/mnt`), not running as root, current project not under `/mnt`
+- [ ] Each check prints ✅ or ❌ and, when it fails, **how to fix it**. Exit code 0 when everything passes, 2 otherwise.
+- [ ] Integration test on WSL and CI. Unit tests for message formatting, with checks faked.
+
+**Review focus:** the fix-it messages, which are the first thing new users read.
+**Provisional commit:** `feat(doctor): check sandbox prerequisites with fix-it hints`
+
+### M6 — Test fixtures and end-to-end harness
+
+**Blocked by:** M4.
+**Delivers:** the test seam every later milestone uses.
+
+- [ ] Fixture package sources (spec, Testing Decisions): the benign set plus the hostile probes, each script writing a **marker file** to show what it managed to do
+- [ ] A helper that packs fixtures into tarballs and builds fixture **projects** (`package.json` plus a lockfile generated with `npm install --package-lock-only --ignore-scripts`)
+- [ ] A loopback-only test HTTP server for fake download hosts and the exfiltration sink. It records every request it receives.
+- [ ] An end-to-end helper: run the built `guardpm` binary in a fixture project and capture the exit code, stdout/stderr, the JSON report (once it exists), the policy file and the markers
+- [ ] A smoke test proving a fixture project installs with plain `npm ci --ignore-scripts`
+
+**Review focus:** that the hostile fixtures can only ever send data to the loopback sink.
+**Provisional commit:** `test: add fixture packages, project builder and e2e harness`
+
+---
+
+## Inventory and fetch (M7–M8)
+
+### M7 — Lockfile inventory and `ci --plan`
+
+**Blocked by:** M6.
+**Delivers:** `guardpm ci --plan` lists which packages have install scripts.
+
+- [ ] Parse lockfile v2 and v3 `packages` entries into inventory items (path, name, version, integrity, scripted)
+- [ ] Apply the `binding.gyp` rule according to M1's finding
+- [ ] Refusals with exit code 2 and clear messages: missing lockfile, v1 lockfile, workspaces, git, remote tarball, or `file:` outside the project (D14)
+- [ ] `guardpm ci --plan` prints the scripted packages and runs nothing
+- [ ] Table-driven unit tests over sample lockfiles, plus one end-to-end test on a fixture project
+
+**Review focus:** the refusal rules, which are a security boundary.
+**Provisional commit:** `feat(lockfile): inventory scripted packages and add ci --plan`
+
+### M8 — Fetch phase
+
+**Blocked by:** M5, M7.
+**Delivers:** `guardpm ci` downloads and lays out packages with no package code running.
+
+- [ ] Preflight: the `doctor` checks reused, plus refusing root, `/mnt` and a symlinked `node_modules`
+- [ ] Run `npm ci --ignore-scripts` on the host and show npm's output. A failing npm gives exit code 2 with npm's message.
+- [ ] *Intermediate state, stated in the output:* "N packages have install scripts. Running them is not implemented yet." Exit code 1.
+- [ ] End-to-end test: a hostile fixture's marker is **not** created, proving no script ran
+
+**Review focus:** that there's no path where `npm ci` runs without `--ignore-scripts`.
+**Provisional commit:** `feat(ci): fetch dependencies with scripts disabled`
+
+---
+
+## Policy (M9–M10)
+
+### M9 — Policy file
+
+**Blocked by:** M4.
+**Delivers:** reading and writing `guardpm.policy.json` safely.
+
+- [ ] Data model from spec D5. Validation errors point at the offending field. Unknown fields are rejected.
+- [ ] Stable save: sorted keys, two-space indent, trailing newline. Loading and saving unchanged gives identical bytes.
+- [ ] Operations: add pin, prune pins, merge grants (for `approve`)
+- [ ] Golden-file tests for formatting, and tests for validation errors
+
+**Review focus:** strict validation. A typo in a permission name must fail, not be silently ignored.
+**Provisional commit:** `feat(policy): load, validate and save guardpm.policy.json`
+
+### M10 — Decision engine
+
+**Blocked by:** M7, M9.
+**Delivers:** `guardpm ci --plan` shows each scripted package's **status** (approved, changed or new) and its **effective permissions**.
+
+- [ ] A pure function: inventory plus policy → per-item status and permissions (D5 table)
+- [ ] A pure function: run outcomes → policy changes (auto-pin, re-pin, prune), used later in M15
+- [ ] The outer sandbox's union permissions
+- [ ] Exhaustive table-driven tests, including the same name at two versions and an integrity change with the same version
+
+**Review focus:** the "changed" branch. It's the core upgrade defence.
+**Provisional commit:** `feat(decide): compute package status and effective permissions`
+
+---
+
+## Sandbox core (M11–M14)
+
+### M11 — Inner sandbox
+
+**Blocked by:** M6.
+**Delivers:** a script can run inside the inner sandbox directly, without npm, with the D7 filesystem view and the D9 clean environment. No Landlock, network or decoys yet.
+
+- [ ] The `sandbox` module turns permissions and paths into bwrap arguments (pure, unit-tested)
+- [ ] The internal `__exec` helper. For now it only sets up the environment and runs `sh -c`.
+- [ ] Timeout with whole-sandbox kill, and `--die-with-parent`
+- [ ] Integration property tests with hostile probes run **directly in the sandbox**: `reads-real-home`, `reads-mnt` and `writes-outside-own-dir` fail; `writes-own-dir` and `reads-own-deps` succeed; `forks-background` leaves no process behind; `exceeds-timeout` is killed
+
+**Review focus:** the mount list. Anything mounted is visible to malware.
+**Provisional commit:** `feat(sandbox): run scripts in an inner bwrap sandbox`
+
+### M12 — Outer sandbox and pass-through shim
+
+**Blocked by:** M8, M11.
+**Delivers:** `guardpm ci` runs **all scripts inside the outer sandbox** through `npm rebuild --script-shell`. The shim runs each script directly, with no inner sandbox yet. Benign fixture projects now install fully.
+
+- [ ] Outer sandbox mounts from D6, including the minimal npm user config and cache in the run folder
+- [ ] The `__shim` subcommand. Pass-through only at this stage.
+- [ ] End-to-end tests: benign fixtures work; `reads-real-home` and `reads-mnt` fail at the outer layer
+- [ ] Exit code 0 on success, and the intermediate message from M8 removed
+
+**Review focus:** the D6 "never mounted" list.
+**Provisional commit:** `feat(ci): run npm rebuild inside an outer sandbox via script-shell`
+
+### M13 — Per-package inner sandboxes
+
+**Blocked by:** M10, M12.
+**Delivers:** each script now runs in **its own inner sandbox** with its own permissions (deny-all for now, since grants arrive later).
+
+- [ ] The shim identifies the package from its working directory against the inventory, cross-checked with `npm_package_name`/`version`. A mismatch or an unknown package means it refuses.
+- [ ] The run folder prepared before phase 3 holds the inventory and the effective permissions, read-only to the shim
+- [ ] End-to-end tests: `writes-outside-own-dir` (writing into another package) now fails; a fake `npm_package_name` is refused
+
+**Review focus:** package identification. Getting the wrong identity means getting the wrong permissions.
+**Provisional commit:** `feat(shim): launch a per-package inner sandbox for each script`
+
+### M14 — Run log and completeness check
+
+**Blocked by:** M13.
+**Delivers:** routing failures can no longer pass silently.
+
+- [ ] The shim appends one line per invocation to the run log with atomic writes
+- [ ] After the rebuild: inventory versus log. Any mismatch → "script routing mismatch", exit code 1.
+- [ ] Tests: a fixture that npm marks as scripted but the shim never sees (simulated by editing the log or the inventory in the test) fails
+
+**Review focus:** whether the check could pass by accident (for example an empty inventory with an empty log).
+**Provisional commit:** `feat(ci): verify every install script was routed through the shim`
+
+---
+
+## Policy outcomes and approvals (M15–M16)
+
+### M15 — Outcomes, auto-pin and `--frozen-policy`
+
+**Blocked by:** M14.
+**Delivers:** the full status lifecycle from D5 is wired up.
+
+- [ ] A new package that passes under deny-all is auto-pinned. One that fails gives "needs approval" and exit code 1.
+- [ ] A changed package runs under its previous permissions and is re-pinned if it passes. If it fails: "needs new permissions" and exit code 1.
+- [ ] Prune pins for packages that are no longer installed
+- [ ] `--frozen-policy`: any change means exit code 1 and the file is left untouched
+- [ ] End-to-end tests with the upgrade fixture pair (`pkg@1.0.0` benign → `pkg@1.0.1` wants more)
+
+**Review focus:** that nothing in this code path can add a permission.
+**Provisional commit:** `feat(policy): auto-pin, re-pin and frozen-policy enforcement`
+
+### M16 — `guardpm approve`
+
+**Blocked by:** M15.
+**Delivers:** humans can grant permissions. The grants are recorded but not yet enforced, apart from deny-all.
+
+- [ ] `approve <name> [--net HOST]… [--build-tools] [--env NAME]… [--note TEXT]`, which adds to existing grants and pins installed versions
+- [ ] Hostname validation (no wildcards, schemes or ports in the MVP). An environment variable name matching our decoy names is refused.
+- [ ] Approving a name that isn't installed or has no scripts is an error, with a hint
+
+**Review focus:** input validation for hosts and environment variable names.
+**Provisional commit:** `feat(approve): grant per-package permissions in the policy file`
+
+---
+
+## Permissions (M17–M20)
+
+### M17 — Landlock program restrictions and `buildTools`
+
+**Blocked by:** M16.
+**Delivers:** scripts can only run allowed programs (D7). `--build-tools` makes native addons work.
+
+- [ ] `__exec` applies Landlock execute and write rules before running the script. A failed Landlock setup **fails closed**.
+- [ ] Default program list and `buildTools` list from D7. If M2 chose the mount-based fallback, implement that instead and say so in the report.
+- [ ] End-to-end tests: `execs-curl` fails; `native-addon` fails under deny-all and passes after `approve --build-tools`
+
+**Review focus:** the Landlock rule set, which is security-critical syscall code.
+**Provisional commit:** `feat(sandbox): restrict executables with Landlock; add buildTools grant`
+
+### M18 — Filtering proxy
+
+**Blocked by:** M4 (can be built early, alongside other work).
+**Delivers:** a standalone, tested proxy component. Nothing uses it yet.
+
+- [ ] One listener per Unix socket, each tied to an allowlist
+- [ ] HTTP `CONNECT` and plain HTTP forwarding. DNS resolved by the proxy. Exact hostname matching.
+- [ ] Connection log: socket identity, host, and allowed or denied
+- [ ] Tests against the loopback test server: allowed host works, unlisted host is denied, and a client on one socket can't use another socket's allowlist
+
+**Review focus:** hostname parsing and matching edge cases (case, trailing dot, IP literals, ports).
+**Provisional commit:** `feat(proxy): add per-package allowlisting HTTP/CONNECT proxy`
+
+### M19 — Network in the sandboxes and `--net` grants
+
+**Blocked by:** M16, M18.
+**Delivers:** packages can reach exactly their approved hosts.
+
+- [ ] Per-package sockets created on the host, plus the outer socket with the union allowlist. The shim bind-mounts only its own package's socket.
+- [ ] `__forward` loopback forwarder inside each sandbox, and the proxy environment variables (D8)
+- [ ] Denied hosts collected per package for the report
+- [ ] End-to-end tests: `downloads-binary` fails, the report shows the host it tried, then it passes after `approve --net`; `contacts-unlisted-host` stays blocked
+
+**Review focus:** that no sandbox ever gets a socket other than its own.
+**Provisional commit:** `feat(net): route sandbox traffic through the filtering proxy`
+
+### M20 — Environment variable grants
+
+**Blocked by:** M16.
+**Delivers:** `permissions.env` is enforced (D9).
+
+- [ ] Granted names are copied from guardpm's own environment into that package's inner sandbox, and the union goes to the outer sandbox
+- [ ] End-to-end test: `needs-env` fails, then passes after `approve --env`, while other packages still can't see the variable
+
+**Review focus:** small. Check that the union only reaches the outer sandbox.
+**Provisional commit:** `feat(sandbox): pass approved environment variables per package`
+
+---
+
+## Decoys (M21–M23)
+
+### M21 — Decoy homes and decoy environment tokens
+
+**Blocked by:** M13.
+**Delivers:** every sandbox has a realistic fake home and fake tokens.
+
+- [ ] Decoy generator (D10 table) with unique canary values per run and per package, and realistic file formats
+- [ ] The outer home has no `.npmrc` (D6). The per-package homes include one.
+- [ ] Decoy `AWS_*`, `GITHUB_TOKEN`, `NPM_TOKEN` and `NODE_AUTH_TOKEN` in every sandbox's environment
+- [ ] Unit tests for formats and uniqueness. Integration test showing a script sees the decoys at the expected paths.
+
+**Review focus:** that no real value can ever end up in a decoy (generated only from random data).
+**Provisional commit:** `feat(decoy): plant per-package decoy credentials and tokens`
+
+### M22 — Decoy watcher and kill switch
+
+**Blocked by:** M21, M15.
+**Delivers:** reading a decoy credential stops the install.
+
+- [ ] inotify watcher on the host for every decoy file, mapping each event to its package and tier
+- [ ] Hard block: kill the outer sandbox immediately, mark the package `violation`, exit code 1. Warning (`.npmrc`): recorded only.
+- [ ] End-to-end tests: `reads-aws-decoy` gives a hard block and stops any script that would have run after it; `reads-npmrc` gives a warning and the install succeeds
+
+**Review focus:** race conditions: an event arriving after npm has exited must still count.
+**Provisional commit:** `feat(decoy): watch decoy files and hard-block credential reads`
+
+### M23 — Canary scanning in the proxy
+
+**Blocked by:** M19, M22.
+**Delivers:** decoy tokens on the wire are caught.
+
+- [ ] The proxy scans plain-HTTP request lines, headers, bodies and every requested hostname for any canary value of the run
+- [ ] A match means a hard block via the M22 kill switch
+- [ ] End-to-end test: `exfil-http-canary` gives a hard block. Test that a canary hidden in a hostname (`<token>.example`) is caught too.
+
+**Review focus:** scanning across body chunk boundaries.
+**Provisional commit:** `feat(proxy): hard-block requests carrying decoy canaries`
+
+---
+
+## Pipeline completion and UX (M24–M28)
+
+### M24 — Root project scripts
+
+**Blocked by:** M15.
+**Delivers:** your own project's lifecycle scripts run after the dependencies succeed (D3, phase 5).
+
+- [ ] Runs the root's `preinstall`, `install`, `postinstall` and `prepare` on the host in npm's order, only when every dependency passed
+- [ ] The report says clearly that these ran **outside the sandbox**
+- [ ] End-to-end test with a root `postinstall` marker. Not run when a dependency was blocked.
+
+**Review focus:** the order, and that they're skipped on failure.
+**Provisional commit:** `feat(ci): run root project lifecycle scripts after sandboxed deps`
+
+### M25 — Full report and `--json`
+
+**Blocked by:** M23, M24.
+**Delivers:** the final human report and machine-readable JSON (D12).
+
+- [ ] Report sections exactly as in D12: totals, per-package lines, details for blocked packages (last 30 lines of output, denied hosts, decoy files touched), completeness check, unsandboxed root scripts, policy changes
+- [ ] `--json FILE`, with a versioned schema
+- [ ] `--script-timeout` flag
+- [ ] Golden-file tests for the text and JSON of a mixed run (approved, changed, new, blocked)
+
+**Review focus:** readability. Would *you* know what to do after reading it?
+**Provisional commit:** `feat(report): human summary and versioned JSON report`
+
+### M26 — `guardpm install <pkg>`
+
+**Blocked by:** M25.
+**Delivers:** adding dependencies safely.
+
+- [ ] `npm install <pkg…> --ignore-scripts`, then the same pipeline from phase 2
+- [ ] Same flags as `ci`
+- [ ] End-to-end test: adding a scripted fixture leads to "needs approval" or an auto-pin as appropriate
+
+**Review focus:** that npm's arguments can't be used to re-enable scripts (e.g. a user passing `--foreground-scripts`). Pass-through is limited to package specs only.
+**Provisional commit:** `feat(install): add dependencies with sandboxed scripts`
+
+### M27 — Concurrency, interrupts and cleanup
+
+**Blocked by:** M26.
+**Delivers:** robustness under real-world conditions.
+
+- [ ] A stress fixture with 20 scripted packages that npm runs in parallel. The log, sockets and decoy watchers stay correct.
+- [ ] Ctrl-C or SIGTERM during phase 3 leaves no processes behind, and the run folder is removed
+- [ ] Clear errors for a full disk or a run folder that can't be created
+- [ ] Integration tests for each
+
+**Review focus:** signal handling paths.
+**Provisional commit:** `fix: harden parallel scripts, interrupts and run cleanup`
+
+### M28 — README, CI guide and known limitations
+
+**Blocked by:** M27.
+**Delivers:** the MVP is usable by someone other than us.
+
+- [ ] README: what guardpm protects and doesn't (the spec's Further Notes limitations, stated plainly), install, quick start, `approve` workflow, policy file reference
+- [ ] A GitHub Actions usage example with `--frozen-policy`
+- [ ] Troubleshooting from `doctor` failures
+
+**Review focus:** the limitations section. It must not oversell.
+**Provisional commit:** `docs: add README, CI usage guide and known limitations`
+
+**→ MVP complete. Next: [benchmarks.md](benchmarks.md).**
+
+---
+
+## Conditional: broker fallback (only if M3 = GO broker)
+
+These replace M13. Everything after M13 is unchanged.
+
+### M13-B — Broker on the host
+
+**Blocked by:** M12.
+- [ ] A broker listening on a Unix socket that only the outer sandbox can reach. Requests carry **only** an install path and a lifecycle event.
+- [ ] The broker checks the path against the inventory, **reads the script from that package's `package.json` itself** (or applies the implicit `node-gyp rebuild` rule), and starts that package's sandbox **next to** the outer one. It never runs a command sent by the client.
+- [ ] Tests: a forged request for another package's path runs *that* package's own script under *its* policy, never the sender's command; malformed requests are rejected
+
+**Provisional commit:** `feat(broker): start per-package sandboxes from a trusted host broker`
+
+### M13-C — Shim talks to the broker; outer sandbox blocks user namespaces
+
+**Blocked by:** M13-B.
+- [ ] The shim forwards to the broker and streams stdout, stderr and the exit code back
+- [ ] The outer sandbox now uses `--disable-userns`
+- [ ] Same acceptance tests as M13
+
+**Provisional commit:** `feat(shim): delegate script execution to the broker`
