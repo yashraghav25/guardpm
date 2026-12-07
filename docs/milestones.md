@@ -89,20 +89,22 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Review focus:** whether each finding is backed by an actual probe log, not an assumption.
 **Provisional commit:** `spike: probe npm script routing through script-shell`
 
-### M2 — Spike: sandbox primitives on WSL
+### M2 — Spike: sandbox primitives on WSL ✅
+
+**Status:** done 2026-12-07. Findings T1–T7 are applied to the spec, with option A for T6 (`execOwnFiles`); see [spike-results.md](spike-results.md#m2--sandbox-primitives). Extra probes were added during the spike: `--disable-userns` on the inner sandbox, write rules and `/dev/null`, and scripts in the package folder.
 
 **Blocked by:** M0 (can run alongside M1).
 **Delivers:** evidence that every sandbox building block works **combined, the way the spec uses them**.
 
-- [ ] Nested bwrap with the planned flags (`--unshare-all`, `--die-with-parent`, `--new-session`, `--clearenv`, its own `/proc`) on both layers
-- [ ] Landlock ABI confirmed by syscall, and an **execute restriction applied inside a nested bwrap** blocks a binary that isn't allowed while `node` and `sh` still work (a tiny throwaway Go program)
-- [ ] Landlock execute rules versus the ELF loader and shared libraries: does allowing `node` but not `/lib` break `node`?
-- [ ] A minimal **seccomp filter on the outer sandbox** (blocking e.g. `ptrace`) still allows the inner bwrap to start
-- [ ] A Unix socket bind-mounted through **both** layers is reachable from the inner sandbox through a loopback forwarder
-- [ ] **inotify on the host** sees a read of a bind-mounted decoy file done from inside the inner sandbox
-- [ ] Killing the outer sandbox kills background processes started inside the inner one (PID namespaces)
-- [ ] Startup time of an outer plus inner sandbox (p50 and p95 over 100 runs)
-- [ ] Results recorded in `docs/spike-results.md`
+- [x] Nested bwrap with the planned flags (`--unshare-all`, `--die-with-parent`, `--new-session`, `--clearenv`, its own `/proc`) on both layers
+- [x] Landlock ABI confirmed by syscall, and an **execute restriction applied inside a nested bwrap** blocks a binary that isn't allowed while `node` and `sh` still work (a tiny throwaway Go program)
+- [x] Landlock execute rules versus the ELF loader and shared libraries: does allowing `node` but not `/lib` break `node`?
+- [x] A minimal **seccomp filter on the outer sandbox** (blocking e.g. `ptrace`) still allows the inner bwrap to start
+- [x] A Unix socket bind-mounted through **both** layers is reachable from the inner sandbox through a loopback forwarder
+- [x] **inotify on the host** sees a read of a bind-mounted decoy file done from inside the inner sandbox
+- [x] Killing the outer sandbox kills background processes started inside the inner one (PID namespaces)
+- [x] Startup time of an outer plus inner sandbox (p50 and p95 over 100 runs)
+- [x] Results recorded in `docs/spike-results.md`
 
 **Review focus:** the Landlock + nesting result and the seccomp + nesting result. These decide the D7 fallback.
 **Provisional commit:** `spike: verify nested bwrap, landlock, seccomp and inotify on WSL`
@@ -144,6 +146,7 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Delivers:** users can check whether their machine is supported.
 
 - [ ] Checks: Linux, kernel version, bwrap present and its version, unprivileged user namespaces, **nested** namespaces, AppArmor restriction state, Landlock ABI, node and npm found (and not under `/mnt`), **Node headers at `<node prefix>/include/node/node.h`** (spec D6, M1 S5), not running as root, current project not under `/mnt`
+- [ ] When namespace creation fails, report **which cause**: AppArmor restriction, a seccomp filter (the `Seccomp:` line in `/proc/self/status`), or running in a container. Each needs a different fix, and bwrap's error message is identical for all of them (M2 P4c, spec D12).
 - [ ] Each check prints ✅ or ❌ and, when it fails, **how to fix it**. Exit code 0 when everything passes, 2 otherwise.
 - [ ] Integration test on WSL and CI. Unit tests for message formatting, with checks faked.
 
@@ -239,6 +242,8 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 - [ ] The internal `__exec` helper. For now it only sets up the environment and runs `sh -c`.
 - [ ] Timeout with whole-sandbox kill, and `--die-with-parent`
 - [ ] Integration property tests with hostile probes run **directly in the sandbox**: `reads-real-home`, `reads-mnt` and `writes-outside-own-dir` fail; `writes-own-dir` and `reads-own-deps` succeed; `forks-background` leaves no process behind; `exceeds-timeout` is killed
+- [ ] The inner sandbox uses `--unshare-user --disable-userns` (spec D7, M2 T3). A probe script that tries `unshare -U` or starts its own `bwrap` fails.
+- [ ] Reuse the M2 spike's mount layout (`spike/sandbox-probes/sandbox.go`) as the reference, rewritten as product code. Never import from `spike/`.
 
 **Review focus:** the mount list. Anything mounted is visible to malware.
 **Provisional commit:** `feat(sandbox): run scripts in an inner bwrap sandbox`
@@ -307,8 +312,9 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Blocked by:** M15.
 **Delivers:** humans can grant permissions. The grants are recorded but not yet enforced, apart from deny-all.
 
-- [ ] `approve <name> [--net HOST]… [--build-tools] [--env NAME]… [--note TEXT]`, which adds to existing grants and pins installed versions
+- [ ] `approve <name> [--net HOST]… [--build-tools] [--exec-own] [--env NAME]… [--note TEXT]`, which adds to existing grants and pins installed versions
 - [ ] Hostname validation (no wildcards, schemes or ports in the MVP). An environment variable name matching our decoy names is refused.
+- [ ] `--exec-own` sets `permissions.execOwnFiles` (spec D5/D7). The command prints a warning when the package also has, or is being given, network access.
 - [ ] Approving a name that isn't installed or has no scripts is an error, with a hint
 
 **Review focus:** input validation for hosts and environment variable names.
@@ -324,8 +330,11 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 **Delivers:** scripts can only run allowed programs (D7). `--build-tools` makes native addons work.
 
 - [ ] `__exec` applies Landlock execute and write rules before running the script. A failed Landlock setup **fails closed**.
-- [ ] Default program list and `buildTools` list from D7. If M2 chose the mount-based fallback, implement that instead and say so in the report.
-- [ ] End-to-end tests: `execs-curl` fails; `native-addon` fails under deny-all and passes after `approve --build-tools`
+- [ ] Default program list and `buildTools` list from D7, resolved to **real paths** at run time, **always including the ELF loader** (M2 T1). `buildTools` includes npm's `node-gyp-bin` launcher and `node-gyp` itself.
+- [ ] Write rules: own package folder, private `/tmp`, and **`/dev/null`** (M2 T2)
+- [ ] `execOwnFiles` grants execute beneath the package's own folder only. The report warns when a package has both `execOwnFiles` and network access (D7).
+- [ ] End-to-end tests: `execs-curl` fails; `native-addon` fails under deny-all and passes after `approve --build-tools`; a fixture whose `install` is `./install.sh` fails with "tried to execute" and passes after `approve --exec-own`; `> /dev/null` works in every script
+- [ ] Reuse the M2 spike's Landlock code (`spike/sandbox-probes/landlock.go`) as the reference, rewritten as product code with tests
 
 **Review focus:** the Landlock rule set, which is security-critical syscall code.
 **Provisional commit:** `feat(sandbox): restrict executables with Landlock; add buildTools grant`

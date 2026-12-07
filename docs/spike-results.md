@@ -6,7 +6,7 @@ Evidence for the assumptions in [spec.md](spec.md), gathered by milestones M1–
 | Milestone | Status |
 |---|---|
 | M1 — npm behaviour probes | ✅ Done (WSL), 2026-12-07 |
-| M2 — sandbox primitives on WSL | ⏳ Not started |
+| M2 — sandbox primitives on WSL | ✅ Done (WSL), 2026-12-07 |
 | M3 — CI run and go/no-go | ⏳ Not started |
 
 ---
@@ -73,3 +73,68 @@ Once npm enforces `allowScripts` (or a user turns on `strict-allow-scripts`), a 
 | **A. guardpm is the authority, and npm's denials are honoured ✅ chosen** | Always run the inner `npm rebuild` with `--dangerously-allow-all-scripts`. The shim reads only the **explicit `false` denials** from `allowScripts` and skips those packages (exit 0, reported as `denied-by-npm-policy`). npm's *allow* entries are ignored: npm "allowed" doesn't mean "trusted with my secrets", and guardpm's policy decides permissions. | Works the same before and after npm flips its default. Respects a user's deliberate denials. One flag guardpm must always pass. |
 | B. guardpm is the only authority | Pass `--dangerously-allow-all-scripts` and ignore `allowScripts` completely | Simplest, but silently runs scripts the user explicitly denied in npm |
 | C. Both must agree | A script must be allowed by npm **and** pass guardpm's policy | Two allowlists to maintain, and a confusing double approval for every package |
+
+---
+
+## M2 — sandbox primitives
+
+**Environment:** Ubuntu 24.04.5 on WSL2 (kernel 6.18.58.1), bubblewrap 0.9.0, Landlock ABI 7, Go 1.27.4. AppArmor's user-namespace restriction isn't present on WSL.
+**Harness:** [`spike/sandbox-probes/`](../spike/sandbox-probes/README.md), a single static Go binary (`sbxprobe`) that orchestrates on the host and acts as the in-sandbox helper. Run it with `spike/sandbox-probes/run.sh`.
+**Raw evidence:** [`spike/sandbox-probes/results/summary.md`](../spike/sandbox-probes/results/summary.md) and `results.json`.
+**Reproducibility:** every probe passed in each of the last five full runs. P1b/P1c were added for the last two. Two earlier failures were bugs in the harness itself, both fixed: a `pgrep` pattern that also matched bwrap's own command line, and a third-level bwrap test missing the `/lib64` symlink. Timings varied by less than 1 ms between runs.
+
+Both layers used the flags planned in spec D6/D7: `--unshare-all --die-with-parent --new-session --clearenv`, read-only `/usr` with merged-usr symlinks, and their own `/proc`, `/dev` and `/tmp`.
+
+### Answers to the M2 questions
+
+| # | Question | Answer | Matches the spec? |
+|---|---|---|---|
+| P1 | Does bwrap start nested inside bwrap with the planned flags, and is the inner sandbox isolated? | **Yes.** The inner sandbox started in about 8 ms. `/mnt`, the real home folder and the outer run folder were all absent, a direct TCP connection failed, and the environment held only `HOME PATH PWD`. | ✅ |
+| P1b | Without extra flags, can a script inside the inner sandbox create namespaces? | **Yes.** `unshare -U` worked, and a script could even start **its own bwrap sandbox** inside ours. | ⚠️ New finding. See T3. |
+| P1c | With `--unshare-user --disable-userns` on the **inner** sandbox only, does it still start, and are further namespaces blocked? | **Yes, both.** `unshare -U` and a third-level bwrap were both refused. | ✅ New hardening. See T3. |
+| P2 | Landlock ABI, host and nested? | **7 and 7.** | ✅ |
+| P3a | Landlock execute rules inside a nested sandbox: only `sh`, `node` and the ELF loader allowed | `node` ran. `/usr/bin/cat` and a binary copied into `/tmp` were **denied**. | ✅ |
+| P3b/c | Does the ELF loader count as an executed file? | **Yes.** With `node` allowed but not `ld-linux-x86-64.so.2`, node failed with `permission denied`. With the loader allowed, it ran. | ⚠️ Spec D7's list was missing the loader. See T1. |
+| P3d | Landlock write rules (write allowed only under `/tmp` and `/dev/null`) | `/tmp` was writable. Writing to the fake home was **denied**. `/dev/null` worked. | ✅ |
+| P3e | Write rules on, but `/dev/null` not listed | Writing to `/dev/null` was **denied**, so every `> /dev/null` in a script would fail. | ⚠️ See T2 |
+| P3f | Running a shell script inside the package folder (`/tmp/pkg/hello.sh`) | Running it directly was **denied**, because the folder has no execute right. Running it as `sh hello.sh` **worked**. | ⚠️ Design tension. See T6 (open decision). |
+| P3g | The same script with execute allowed for the package folder | It runs. | — (an input to T6) |
+| P4a | A seccomp filter on the outer sandbox blocking `ptrace` | The inner sandbox still starts, and `ptrace` returns `EPERM` instead of `ESRCH`. | ✅ |
+| P4b | A realistic hardening filter on the outer sandbox (ptrace, process_vm_*, keyctl, add_key/request_key, bpf, perf_event_open, userfaultfd, io_uring_*, kexec_*, module loading, iopl/ioperm, swap, reboot, acct, clock setting) | The inner sandbox still starts. `ptrace`, `keyctl` and `io_uring` are all newly blocked compared with the baseline. | ✅ Nesting and hardening are compatible |
+| P4c | Control: a typical container profile that blocks `unshare`/`setns`/`clone(CLONE_NEWUSER)`/`clone3` | The inner sandbox **fails**: `bwrap: No permissions to create new namespace, likely because the kernel does not allow non-privileged user namespaces`. | ✅ As expected. See T4 and T5. |
+| P5a/b | Host Unix socket → outer run folder → inner sandbox (socket file mounted with `--ro-bind`, or `--bind`) → loopback forwarder → HTTP | **Both work.** The request reached the host server, and the outer run folder stayed invisible to the inner sandbox. A read-only mount doesn't stop `connect()`. | ✅ Keep `--ro-bind` |
+| P6a | Decoy read detection: `[ -e ~/.aws/credentials ]` | **No events.** Checking whether a file exists can't be seen by inotify. | ✅ Acceptable: nothing is read |
+| P6b | `ls ~/.aws` | Only an `OPEN\|ISDIR` event on the folder. The credentials file itself isn't touched. | ✅ See T7 |
+| P6c/d | `cat ~/.aws/credentials`, and node's `fs.readFileSync` | The **host-side** watcher saw `OPEN`, `ACCESS` and `CLOSE_NOWRITE` on the file through both bind mounts, within the 200 ms settle window. | ✅ |
+| P7a | A script detaches a process (`setsid … &`) and exits normally | **Nothing is left behind**: the PID namespace killed it. | ✅ |
+| P7b | The outer bwrap is killed from the host while scripts run | 2 sandboxed processes before the kill, **0 after**. | ✅ |
+| P8a | One bwrap sandbox, `true` | p50 2.8 ms, p95 3.4 ms | — |
+| P8b | A fresh outer + inner sandbox | p50 5.3–5.8 ms, p95 6–7 ms | — |
+| P8c | Inner sandbox started from inside the outer one (the **real per-script cost**) | p50 2.8–3.1 ms, p95 3.2–4.1 ms | — |
+| P8d | Inner sandbox + the Landlock `__exec` wrapper | p50 4.3–4.6 ms, p95 4.9–5.6 ms | ✅ About 10× under the benchmark target (p50 < 50 ms, p95 < 150 ms) |
+
+**Still unverified:** all of the above on GitHub's `ubuntu-24.04` runner, where AppArmor's restriction **is** active. That's M3.
+
+### Spec changes T1–T7 (applied 2026-12-07)
+
+All seven are now in [spec.md](spec.md): D5, D7, D10, D12, Out of Scope, and the test fixtures. The affected milestones (M5, M11, M16, M17) were updated to match. For T6, **option A** was chosen: a new `execOwnFiles` permission, off by default.
+
+| ID | Spec section | Change |
+|---|---|---|
+| **T1** | D7 (program list), M17 | The Landlock execute allowlist is built from **resolved real paths** at run time, because Landlock rules attach to the actual files (e.g. `/bin/sh` → `/usr/bin/dash`). It **always includes the ELF loader** (`/lib64/ld-linux-x86-64.so.2`, resolved). `buildTools` must also cover npm's `node-gyp` launcher script (`<npm>/bin/node-gyp-bin/node-gyp`, a `sh` script) and `node-gyp` itself, because M1 showed npm runs the implicit build through them. |
+| **T2** | D7 (writes), M17 | When Landlock write rules are on, `/dev/null` is always in the write allowlist. |
+| **T3** | D7 (inner sandbox flags), M11 | The **inner** sandbox adds `--unshare-user --disable-userns`. Without it a script can create namespaces and even its own sandbox (P1b). That's harmless to containment, but needless attack surface. With it, both are refused (P1c). The **outer** sandbox must still allow user namespaces (D6 is unchanged). |
+| **T4** | Post-MVP seccomp milestone | The P4b list is a known-good starting filter for the **outer** sandbox. Namespace syscalls can't be blocked there (P4c), and they don't need to be, because T3 blocks them for scripts. The inner sandbox can take the same list. |
+| **T5** | D12 (`doctor`), M5 | The bwrap error "No permissions to create new namespace…" appears both for Ubuntu's AppArmor restriction **and** for a seccomp profile that blocks `clone(CLONE_NEWUSER)`, such as running guardpm inside a Docker container with the default profile. `doctor` must tell them apart: check `kernel.apparmor_restrict_unprivileged_userns`, check `Seccomp:` in `/proc/self/status`, and look for container markers. Then it can suggest the right fix. |
+| **T6** | D7 (programs), D5 (permissions), M16/M17 | **Open decision:** whether a package may run executable files from its **own** folder. See below. |
+| **T7** | D10 (decoy detection) | Confirmed: reading a decoy file is seen from the host, through both bind mounts. Checking that a file exists isn't seen, which is fine because nothing is read. **Listing** a decoy folder (`ls ~/.aws`) is seen as a folder open. The spec doesn't block it; record it in the report as `listed decoy folder` (informational). |
+
+### Decision for T6: running files from the package's own folder (decided: option A)
+
+Some packages' install scripts run a file they ship, such as `"install": "./scripts/install.sh"` or a prebuilt helper binary. Under Landlock, that needs the execute right on the package's own folder (P3f/P3g). Granting it also lets a package run **any binary it shipped in its tarball or downloaded during install**, which is what spec D7 currently promises to prevent. `node install.js` and `sh ./script.sh` work without it.
+
+| Option | How it works | Trade-off |
+|---|---|---|
+| **A. Off by default, grantable per package ✅ chosen** | New permission `execOwnFiles` (`guardpm approve <pkg> --exec-own`) allows execute **only** inside that package's own folder. The report flags packages that have both `execOwnFiles` **and** network access, since that pair can download and run a binary. | Keeps D7's promise for the 95%+ of scripted packages that don't need it. Packages that do need it fail clearly at first install with "tried to execute `<file>`", and the grant is visible in review. One more permission type. |
+| B. Always allowed for the package's own folder | Every inner sandbox gets execute on its own folder | Most compatible. But dropped or downloaded binaries can always run; only the filesystem view, network and environment rules still contain them. |
+| C. Never allowed | Packages that run their own files just fail | Simplest and strictest, but there's no way to make such a package work short of patching it. |

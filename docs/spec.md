@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v2: design settled through three grilling rounds; M1 npm findings applied (S1–S8, see [spike-results.md](spike-results.md)); M2–M3 pending |
+| **Status** | Draft v3: design settled through three grilling rounds; spike findings applied from M1 (S1–S8) and M2 (T1–T7), see [spike-results.md](spike-results.md); M3 (CI go/no-go) pending |
 | **Date** | 2026-12-07 |
 | **Scope** | npm install-time scripts, on Linux only |
 | **Companion docs** | [milestones.md](milestones.md) · [benchmarks.md](benchmarks.md) |
@@ -66,8 +66,7 @@ From the user's perspective:
 10. As a developer, I want a package whose script fails under deny-all to stop the install with the script's error output and the hosts it tried to reach, so that I can decide what to grant.
 11. As a developer, I want `guardpm approve <pkg> --net <host>` to allow a package to reach specific hosts only, so that a binary downloader can fetch from its release host and nowhere else.
 12. As a developer, I want `guardpm approve <pkg> --build-tools` to let a native addon use the compiler toolchain, so that packages like `better-sqlite3` can build.
-13. As a developer, I want `guardpm approve <pkg> --env NAME` to pass one named environment variable through to a package, so that configuration such as `SHARP_IGNORE_GLOBAL_LIBVIPS` works without exposing every variable.
-14. As a developer, I want the policy file to list only packages that have install scripts, so that it stays short enough to review.
+13. As a developer, I want `guardpm approve <pkg> --env NAME` to pass one named environment variable through to a package, so that configuration such as `SHARP_IGNORE_GLOBAL_LIBVIPS` works without exposing every variable.14. As a developer, I want the policy file to list only packages that have install scripts, so that it stays short enough to review.
 15. As a developer, I want the policy file to be sorted and stably formatted, so that each change appears as a minimal, readable git diff.
 16. As a developer, I want automatic policy changes (pinning a version) to never grant a permission, so that only a deliberate `approve` widens what a package can do.
 
@@ -106,6 +105,7 @@ From the user's perspective:
 35. As a developer who already uses `npm deny-scripts`, I want packages I denied there to never run under guardpm either, so that my existing decisions are respected.
 36. As a developer, I want guardpm to keep working when npm starts blocking unreviewed install scripts by default, so that a future npm upgrade doesn't break my installs.
 37. As a developer, I want an optional dependency whose script fails on my platform to be removed and the install to continue, exactly as `npm ci` does, so that guardpm doesn't break installs that npm would accept.
+38. As a developer, I want `guardpm approve <pkg> --exec-own` to let a package run files from its own folder (like `./install.sh`), with the report warning me when that package also has network access, so that the few packages needing it work without every package being allowed to run downloaded binaries.
 
 ---
 
@@ -141,9 +141,12 @@ Sandbox feasibility results so far:
 | **bwrap nested inside bwrap** | ✅ Works (checked twice) | ⏳ M3 |
 | Inner sandbox has no network | ✅ | ⏳ M3 |
 | Node runs inside the sandbox | ✅ | ⏳ M3 |
-| Landlock | ABI 7 reported by an earlier check; not yet confirmed together with bwrap | ⏳ M2/M3 |
-| Nesting with a seccomp filter on the outer sandbox | ⏳ Spike M2 | ⏳ M3 |
-| Landlock exec rules inside a nested bwrap | ⏳ Spike M2 | ⏳ M3 |
+| Landlock | ✅ ABI 7 on the host and inside a nested sandbox (M2) | ⏳ M3 |
+| Nesting with a seccomp hardening filter on the outer sandbox | ✅ Works. Blocking `clone(CLONE_NEWUSER)` breaks it, as expected (M2) | ⏳ M3 |
+| Landlock exec and write rules inside a nested bwrap | ✅ Work. The ELF loader must be allowed (M2) | ⏳ M3 |
+| Socket → both layers → loopback forwarder | ✅ Works with `--ro-bind` of the socket file (M2) | ⏳ M3 |
+| Host inotify on a bind-mounted decoy | ✅ Sees reads through both layers (M2) | ⏳ M3 |
+| Per-script sandbox start (inner + Landlock) | ✅ p50 ≈ 4.4 ms, p95 ≈ 5 ms (M2) | ⏳ M3 |
 
 **Go/no-go gate.** Milestones M1–M3 are a spike: tests only, no product code. Their results are written back into this table and into D13. If nesting works on both platforms, the nested design (D3) stands. If not, the broker fallback (D13) replaces nesting.
 
@@ -209,6 +212,7 @@ your machine (host)
 | `packages.<name>.permissions.network` | List of allowed hostnames. Empty means no network. There is no wildcard and no "any host". |
 | `packages.<name>.permissions.buildTools` | Boolean: whether compilers and build tools may be executed (D7) |
 | `packages.<name>.permissions.env` | List of extra environment variable names to pass through (D9) |
+| `packages.<name>.permissions.execOwnFiles` | Boolean: whether files inside the package's own folder may be executed (D7). Off by default. |
 | `packages.<name>.note` | Optional free text written by the human approver |
 
 Permissions belong to the **package name**, not to a specific version. That's what makes "the new version runs under the old version's permissions" work.
@@ -226,7 +230,7 @@ Permissions belong to the **package name**, not to a specific version. That's wh
 - Pins whose packages are no longer installed are removed automatically. Removal only ever narrows the policy.
 - With `--frozen-policy`, any automatic policy change counts as a failure (exit code 1), and the policy file is left untouched.
 
-**`guardpm approve <name> [--net HOST]… [--build-tools] [--env NAME]… [--note TEXT]`:**
+**`guardpm approve <name> [--net HOST]… [--build-tools] [--exec-own] [--env NAME]… [--note TEXT]`:**
 - Adds the given grants to `<name>` and pins every currently installed `{version, integrity}` of that name.
 - It doesn't run anything. The next `guardpm ci` checks whether the grant is enough.
 - Running it again adds to the existing grants. Removing grants is done by editing the file by hand, which shows up as a reviewable diff.
@@ -273,11 +277,14 @@ The shim starts the inner sandbox. It's a nested bwrap, followed by guardpm's in
 | Fake `HOME` | This package's own decoy home (D10) |
 | Never visible | Real home, `/mnt`, project source and `.env` files, other packages' decoy homes, guardpm's run log |
 
-**Which programs it can run** is enforced with **Landlock**'s execute right, applied by `__exec` before it hands over to the script:
-- **Default:** `node`, `sh`, and a fixed list of basic shell utilities (`cat`, `cp`, `mv`, `rm`, `mkdir`, `ln`, `chmod`, `ls`, `echo`, `test`, `sed`, `grep`, `tar`, `gzip`, `uname`, `env`, `which`).
-- **`buildTools`:** adds `gcc`/`g++`/`cc`/`c++`, `ld`/`as`, `make`, `python3`, `ar`, `pkg-config`, and `node-gyp` as installed in `node_modules`.
-- Landlock also restricts filesystem **writes** to the paths above, as a second layer behind the bind mounts.
-- **Fallback** (if spike M2 shows Landlock doesn't work inside a nested bwrap): restrict programs by simply not mounting them in the inner sandbox, and record that in the report. That's weaker, because a downloaded binary in the package folder could still run.
+**Which programs it can run** is enforced with **Landlock**'s execute right, applied by `__exec` before it hands over to the script. M2 confirmed this works inside a nested bwrap.
+- **Rules use resolved real paths.** Landlock rules attach to the actual file, not the name used to reach it, so guardpm resolves every allowlisted program at run time (e.g. `/bin/sh` → `/usr/bin/dash`).
+- **Default:** `node`, `sh`, a fixed list of basic shell utilities (`cat`, `cp`, `mv`, `rm`, `mkdir`, `ln`, `chmod`, `ls`, `echo`, `test`, `sed`, `grep`, `tar`, `gzip`, `uname`, `env`, `which`), and **always the ELF loader** (`/lib64/ld-linux-x86-64.so.2`, resolved). Without the loader no dynamically linked program, including `node`, can start (M2 finding P3b).
+- **`buildTools`:** adds `gcc`/`g++`/`cc`/`c++`, `ld`/`as`, `make`, `python3`, `ar`, `pkg-config`, npm's `node-gyp` launcher script (`<npm>/bin/node-gyp-bin/node-gyp`), and `node-gyp` itself (npm's bundled copy and any copy in `node_modules/.bin`). M1 showed that npm's implicit `node-gyp rebuild` goes through the launcher.
+- **`execOwnFiles` (off by default):** adds execute **only beneath this package's own install folder**, so `"install": "./scripts/install.sh"` or a shipped helper binary can run. Without it those fail with a clear "tried to execute `<file>`" in the report, while `node install.js` and `sh ./script.sh` still work (M2 P3f/P3g). Granting it means the package can also run any binary it shipped or downloaded, so the report flags every package that has **both** `execOwnFiles` and network access: that pair can download and run a program.
+- **Writes:** Landlock also limits filesystem writes to the package's own folder, its private `/tmp`, and **`/dev/null`**, as a second layer behind the bind mounts. Without `/dev/null`, every `> /dev/null` in a script fails (M2 P3e).
+
+**Namespaces:** the inner sandbox adds `--unshare-user --disable-userns`. Without it, M2 showed a script could create user namespaces and even start **its own bwrap sandbox** (P1b). With it, both are refused and the inner sandbox still starts (P1c). The outer sandbox must keep user namespaces available (D6).
 
 **Limits:**
 - Each script gets a timeout, **10 minutes by default** and configurable with `--script-timeout`. When it expires, the whole inner sandbox is killed, including its PID namespace.
@@ -326,6 +333,8 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 
 **How reads are detected.** guardpm watches every decoy file **from the host** with inotify, for opens and reads. The decoy homes are ordinary host folders bind-mounted into the sandboxes, so a script can't hide its reads from the watcher.
 
+**What the watcher can and can't see** (M2 P6): opening or reading a decoy file is always seen, through both bind mounts and from any tool (`cat`, node `fs`). Checking whether a file exists (`stat`, `[ -e ]`) produces no event. That's acceptable, because nothing is read. Listing a decoy folder (`ls ~/.aws`) is seen as a folder open. It isn't a block; the report records it as `listed decoy folder` (informational).
+
 **Hard block means:** guardpm kills the outer sandbox immediately (which ends every script), marks the package as `violation`, fails the install, and lists the decoy files the package touched. Because the decoys contain nothing real, it doesn't matter that detection happens a moment after the read.
 
 ### D11. Completeness check
@@ -340,8 +349,8 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 |---|---|
 | `guardpm ci [--frozen-policy] [--json FILE] [--script-timeout DUR] [--plan]` | Clean install from the lockfile. `--plan` stops after phase 2 and prints each scripted package with its status and effective permissions. |
 | `guardpm install <pkg…> [same flags]` | Add dependencies with no package code running, then the same pipeline |
-| `guardpm approve <name> [--net HOST]… [--build-tools] [--env NAME]… [--note TEXT]` | Grant permissions and pin the installed versions |
-| `guardpm doctor` | Check the environment: OS and kernel, bwrap present and version, unprivileged and nested user namespaces, the AppArmor restriction, Landlock ABI, node and npm versions and paths, **Node headers present for offline native builds (D6)**, not running as root, project not under `/mnt`. Every failed check comes with how to fix it. |
+| `guardpm approve <name> [--net HOST]… [--build-tools] [--exec-own] [--env NAME]… [--note TEXT]` | Grant permissions and pin the installed versions |
+| `guardpm doctor` | Check the environment: OS and kernel, bwrap present and version, unprivileged and nested user namespaces, the AppArmor restriction, Landlock ABI, node and npm versions and paths, **Node headers present for offline native builds (D6)**, not running as root, project not under `/mnt`. Every failed check comes with how to fix it. bwrap prints the same "No permissions to create new namespace" error whether Ubuntu's AppArmor restriction or a seccomp profile that blocks `clone(CLONE_NEWUSER)` caused it (for example inside a Docker container with its default profile; M2 P4c). So `doctor` reports the cause separately: it checks `kernel.apparmor_restrict_unprivileged_userns`, the `Seccomp:` line of `/proc/self/status`, and container markers. |
 | `guardpm version` | Print the version |
 
 `__shim`, `__exec` and `__forward` are hidden internal subcommands of the same binary.
@@ -350,6 +359,7 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 - totals: packages installed, packages with scripts, and how many are approved, changed, new, blocked
 - one line per scripted package: status, effective permissions, result, run time
 - for blocked packages: the reason, the last 30 lines of the script's output, any denied hosts, and any decoy files touched
+- a warning for every package granted both `execOwnFiles` and network access (D7), and an informational note for any package that listed a decoy folder (D10)
 - whether the completeness check passed
 - optional dependencies removed after their script failed (D17), and packages skipped because npm's `allowScripts` denies them (D16)
 - which root project scripts ran **unsandboxed**
@@ -441,7 +451,7 @@ guardpm keeps `npm ci`'s behaviour:
 3. **Sandbox property tests:** run the inner sandbox directly, without npm, around probe scripts that try each forbidden action. This catches regressions in the sandbox itself independently of npm.
 
 **Fixture packages** (in the repo, reused by the benchmarks):
-- Benign: `no-script`, `writes-own-dir`, `reads-own-deps`, `native-addon` (binding.gyp only), `native-addon-with-postinstall` (binding.gyp plus a postinstall, so the implicit `node-gyp rebuild` still applies), `downloads-binary` (needs one host, served by a local test server), `needs-env`, `slow-script`, `optional-fails` (installed as an optional dependency, script exits 1).
+- Benign: `no-script`, `writes-own-dir`, `reads-own-deps`, `native-addon` (binding.gyp only), `native-addon-with-postinstall` (binding.gyp plus a postinstall, so the implicit `node-gyp rebuild` still applies), `downloads-binary` (needs one host, served by a local test server), `needs-env`, `slow-script`, `optional-fails` (installed as an optional dependency, script exits 1), `runs-own-script` (`"install": "./install.sh"`, which needs `execOwnFiles`), `devnull-redirects` (every command redirected to `/dev/null`).
 - Project setups: a root project with its own lifecycle scripts, and a project whose `allowScripts` denies one scripted dependency.
 - Hostile probes: `reads-aws-decoy`, `reads-npmrc`, `exfil-http-canary`, `contacts-unlisted-host`, `execs-curl`, `writes-outside-own-dir`, `reads-real-home`, `reads-mnt`, `forks-background`, `exceeds-timeout`.
 - Upgrade pairs: `pkg@1.0.0` benign and `pkg@1.0.1` with new behaviour.
@@ -465,7 +475,7 @@ CI runs both on every push. The test-only local HTTP server (the fake download h
 - yarn, pnpm and bun. npm workspaces. Git and remote-tarball dependencies.
 - Native Windows or macOS sandboxing. WSL2 is the Windows story.
 - **Import-time and runtime protection.** Code that runs when your app `require()`s a package isn't sandboxed. guardpm protects the *install* only.
-- Seccomp hardening of either sandbox (first post-MVP milestone).
+- Seccomp hardening of either sandbox (first post-MVP milestone). M2 already verified a starting filter that keeps nesting working: ptrace, process_vm_*, keyctl, add_key/request_key, bpf, perf_event_open, userfaultfd, io_uring_*, kexec_*, module loading, iopl/ioperm, swap, reboot, acct and clock setting all return `EPERM`. Namespace syscalls can't be blocked on the outer sandbox (that breaks the inner one), and don't need to be, because the inner sandbox's `--disable-userns` already blocks them for scripts.
 - TLS interception, and an "any host" network permission.
 - Automatically suggesting policies by tracing syscalls (strace/eBPF).
 - Package reputation scoring and vulnerability databases.
