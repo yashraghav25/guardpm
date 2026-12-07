@@ -129,18 +129,20 @@ Probe projects use local `file:` tarball packages whose scripts just record what
 
 ## Foundation (M4–M6)
 
-### M4 — Go module skeleton, `version`, CI workflow
+### M4 — Go module skeleton, `version`, CI workflow ✅
+
+**Status:** done 2026-12-07 (commit e09e080). CI run 47844875454 is green: unit, integration on ubuntu-24.04 (profile loaded) and on ubuntu-22.04 (bwrap 0.6.1, U2 skip path).
 
 **Blocked by:** M3.
 **Delivers:** a building, tested binary and CI from day one.
 
-- [ ] A Go module with a `cmd/guardpm` entry point and an `internal/` package layout matching spec D15. Only packages that are actually used exist.
-- [ ] `guardpm version` and `guardpm help`. Unknown commands exit with code 2.
-- [ ] The exit-code constants from D12
-- [ ] A GitHub Actions workflow with a **unit** job (`go vet`, `go test ./...`) and an **integration** job (`-tags integration`, installs bubblewrap) on `ubuntu-24.04` **and** `ubuntu-22.04`. sudo is used only for apt, and on 24.04 to load the `guardpm-bwrap` AppArmor profile (spec D18). Until M5b ships `guardpm setup`, the workflow loads the profile file from the repo with `apparmor_parser`. Actions are pinned to commit SHAs, as in the spike workflow.
-- [ ] The AppArmor profile moves from `spike/ci/apparmor/` to a product location (e.g. `packaging/apparmor/guardpm-bwrap`), unchanged. That's the file M5b embeds.
-- [ ] The spike workflow is removed or limited to manual runs (`workflow_dispatch`), so spike probes no longer run on every push
-- [ ] A `Makefile` (or `justfile`) with `build`, `test` and `test-integration`
+- [x] A Go module with a `cmd/guardpm` entry point and an `internal/` package layout matching spec D15. Only packages that are actually used exist.
+- [x] `guardpm version` and `guardpm help`. Unknown commands exit with code 2.
+- [x] The exit-code constants from D12
+- [x] A GitHub Actions workflow with a **unit** job (`go vet`, `go test ./...`) and an **integration** job (`-tags integration`, installs bubblewrap) on `ubuntu-24.04` **and** `ubuntu-22.04`. sudo is used only for apt, and on 24.04 to load the `guardpm-bwrap` AppArmor profile (spec D18). Until M5b ships `guardpm setup`, the workflow loads the profile file from the repo with `apparmor_parser`. Actions are pinned to commit SHAs, as in the spike workflow.
+- [x] The AppArmor profile moves from `spike/ci/apparmor/` to a product location (e.g. `packaging/apparmor/guardpm-bwrap`), unchanged. That's the file M5b embeds.
+- [x] The spike workflow is removed or limited to manual runs (`workflow_dispatch`), so spike probes no longer run on every push
+- [x] A `Makefile` (or `justfile`) with `build`, `test` and `test-integration`
 
 **Review focus:** the package layout. It's hard to change later.
 **Provisional commit:** `feat: scaffold guardpm CLI with version command and CI`

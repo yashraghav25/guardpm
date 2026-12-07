@@ -23,7 +23,7 @@ test: fmt-check vet
 
 # Needs Linux + bubblewrap; on Ubuntu 23.10+ also the AppArmor profile (spec D18).
 test-integration:
-	$(GO) test -race -tags integration -count=1 ./test/integration/...
+	$(GO) test -race -tags integration -count=1 -v ./test/integration/...
 
 clean:
 	rm -rf bin
