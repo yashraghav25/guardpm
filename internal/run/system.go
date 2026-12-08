@@ -1,21 +1,65 @@
 package run
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yashraghav25/guardpm/internal/doctor"
 	"github.com/yashraghav25/guardpm/internal/policy"
+	"github.com/yashraghav25/guardpm/internal/proxy"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
+
+// TestHostsEnv lets the end-to-end tests point test hostnames at their
+// loopback server: "name=127.0.0.1,name2=127.0.0.1". Only names under
+// .guardpm.test (a reserved name that never resolves on the internet) and
+// only loopback addresses are honoured, so it can't redirect real traffic.
+const TestHostsEnv = "GUARDPM_TEST_HOSTS"
+
+// testHosts parses TestHostsEnv, keeping only what's safe.
+func testHosts(v string) map[string]net.IP {
+	out := map[string]net.IP{}
+	for _, entry := range strings.Split(v, ",") {
+		name, addr, ok := strings.Cut(strings.TrimSpace(entry), "=")
+		name = strings.ToLower(name)
+		ip := net.ParseIP(addr)
+		if !ok || !strings.HasSuffix(name, ".guardpm.test") || ip == nil || !ip.IsLoopback() {
+			continue
+		}
+		out[name] = ip
+	}
+	return out
+}
+
+// newProxy is the run's filtering proxy, dialing through the system's DNS
+// (and the test hosts, if any).
+func newProxy(hostsEnv string) *proxy.Proxy {
+	p := proxy.New()
+	hosts := testHosts(hostsEnv)
+	if len(hosts) == 0 {
+		return p
+	}
+	system := p.Dial
+	p.Dial = func(ctx context.Context, t proxy.Target) (net.Conn, error) {
+		if ip, ok := hosts[t.Host]; ok {
+			var d net.Dialer
+			return d.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), strconv.Itoa(t.Port)))
+		}
+		return system(ctx, t)
+	}
+	return p
+}
 
 // outerTimeout bounds the whole `npm rebuild`. Each script also has its own
 // limit, enforced by the shim (spec D7; --script-timeout arrives in M25).
@@ -35,6 +79,7 @@ func System(dir string) Env {
 			return policy.WriteFile(dir, p)
 		},
 		RemovePackage: func(installPath string) error { return removePackage(dir, installPath) },
+		Network:       func() Network { return newProxy(os.Getenv(TestHostsEnv)) },
 	}
 	// doctor has already checked bwrap; with an old one the inner sandboxes
 	// run without --disable-userns and doctor says so (spec D18, U2).

@@ -43,6 +43,10 @@ type Package struct {
 	// Status is decide's verdict: approved, changed, new.
 	Status      string      `json:"status"`
 	Permissions Permissions `json:"permissions"`
+	// Socket is this package's own proxy socket in the run folder (spec D8,
+	// M19), the only one its sandbox gets. Empty for a package that doesn't
+	// run (denied by allowScripts).
+	Socket string `json:"socket,omitempty"`
 }
 
 // Permissions it runs with. buildTools, execOwnFiles and programs are

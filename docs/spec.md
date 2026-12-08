@@ -381,6 +381,19 @@ Known limitation: the outer socket's union allowlist means any process inside th
 - **Errors:** malformed requests get 400, denied hosts 403 (naming the `approve --net` that would allow it), and unreachable allowed hosts 502.
 - **Sockets:** each is owner-only (0600). A client has 30 s to send its request head, and closing the proxy ends every open tunnel.
 
+**In the sandboxes, as built in M19:**
+- **Sockets:** before phase 3, guardpm starts the proxy on the host with one socket per package that runs, in the run folder's `net/`, each allowing exactly that package's hosts. The outer sandbox gets one more socket, allowing the union of all hosts. The read-only run plan names each package's socket.
+- **Every package that runs gets a socket, even with no network grant,** so its attempts are refused and logged instead of being invisible. A plan entry without a socket makes the shim refuse the script.
+- **Inner sandbox:** the shim mounts that one socket, read-only, at `/run/guardpm/proxy.sock`, and nothing else of the run folder. `__forward` listens on `127.0.0.1:3128` (each sandbox has its own network namespace, so the port is the same everywhere and unreachable from outside) and runs the script as its child.
+- **Outer sandbox:** npm runs under its own `__forward` in the same way.
+- **Proxy variables:**
+  - `HTTP_PROXY`/`HTTPS_PROXY` (both spellings), `npm_config_proxy`/`npm_config_https_proxy`, and `NODE_USE_ENV_PROXY=1`. Node's built-in HTTP client then uses the proxy unaided, as found in M19.
+  - These variables are reserved: nothing passed in can override them, and `NO_PROXY`/`ALL_PROXY` are never passed on.
+- **A refused connection trips a rule (D5),** whatever the script's exit code, as a "tried to contact" in the results. A changed package that quietly tries a new host is "needs new permissions" and isn't re-pinned (benchmark A9). Being optional never softens it (D17).
+- **Trust:** refused hosts come from the proxy's own log on the host, which nothing in a sandbox can write. npm itself being refused only warns.
+- **Path limit:** socket paths must fit Linux's 107-byte limit, so a run folder under a very long `TMPDIR` is refused with a clear message.
+- **Test hook:** `GUARDPM_TEST_HOSTS=name=127.0.0.1,...` lets the end-to-end tests point names at their loopback server. Only `*.guardpm.test` names (a reserved name that never resolves on the internet) and only loopback addresses are honoured, so it can't redirect real traffic.
+
 ### D9. Environment variables
 
 Every inner sandbox starts from an **empty environment** (`--clearenv`). It then gets only:

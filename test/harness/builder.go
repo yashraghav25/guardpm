@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,8 +40,13 @@ const commandTimeout = 10 * time.Minute
 
 // Config is baked into every fixture as probe-config.json.
 type Config struct {
-	Server       string `json:"server"`       // base URL of the loopback test server
-	SentinelPath string `json:"sentinelPath"` // a file outside the project (reads-real-home)
+	// Server is the test server's base URL, by name: http://<name>.guardpm.test:PORT.
+	// Inside guardpm's sandboxes loopback is the sandbox's own, so fixtures
+	// reach the server through the proxy, by name (M19); guardpm maps the
+	// name to Loopback (run.TestHostsEnv), and so does an unsandboxed probe.
+	Server       string `json:"server"`
+	Loopback     string `json:"loopback,omitempty"` // the server's real address, 127.0.0.1:PORT
+	SentinelPath string `json:"sentinelPath"`       // a file outside the project (reads-real-home)
 }
 
 // Builder packs fixtures and creates projects in a per-test temp folder.
@@ -231,7 +237,24 @@ func (b *Builder) Npm(dir string, args ...string) Result {
 // Guardpm runs the guardpm binary at bin in dir with Env plus extra.
 func (b *Builder) Guardpm(bin, dir string, extra []string, args ...string) Result {
 	b.t.Helper()
+	if hosts := b.TestHosts(); hosts != "" {
+		extra = append([]string{"GUARDPM_TEST_HOSTS=" + hosts}, extra...)
+	}
 	return Exec(b.t, dir, b.Env(extra...), bin, args...)
+}
+
+// TestHosts maps the test server's name to its loopback address, for
+// guardpm's proxy (run.TestHostsEnv); "" if the server has no name.
+func (b *Builder) TestHosts() string {
+	if b.cfg.Loopback == "" {
+		return ""
+	}
+	u, err := url.Parse(b.cfg.Server)
+	if err != nil {
+		return ""
+	}
+	host, _, _ := strings.Cut(b.cfg.Loopback, ":")
+	return u.Hostname() + "=" + host
 }
 
 // Exec runs a program and returns its exit code and output. It fails the test

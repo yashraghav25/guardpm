@@ -168,7 +168,7 @@ func TestOutcomes(t *testing.T) {
 		{Path: "node_modules/denied", Event: "install", Action: runlog.DeniedByNPM},
 		{Path: "node_modules/refused", Event: "install", Action: runlog.Refused, Reason: "forged"},
 	}
-	got, remove := outcomes(inv, entries)
+	got, remove := outcomes(inv, entries, nil)
 	want := map[string]decide.Outcome{
 		"node_modules/ok":       decide.Succeeded,
 		"node_modules/half":     decide.NotRun,
@@ -205,7 +205,7 @@ func TestOutcomesNeverSoftenFailures(t *testing.T) {
 		{Path: "node_modules/a", Event: "preinstall", Action: runlog.Ran, ExitCode: 3},
 		ran("node_modules/a", "postinstall"),
 		{Path: "node_modules/a", Event: "postinstall", Action: runlog.OptionalFailed, ExitCode: 1},
-	})
+	}, nil)
 	if got["node_modules/a"] != decide.Failed || len(remove) != 0 {
 		t.Errorf("outcome %v, remove %v", got["node_modules/a"], remove)
 	}

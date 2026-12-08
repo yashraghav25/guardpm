@@ -223,3 +223,19 @@ func TestNpmVariablesPassOnlyNpms(t *testing.T) {
 		}
 	}
 }
+
+// M19: a package without its own proxy socket in the plan never runs: its
+// network attempts would be invisible.
+func TestShimRefusesAPackageWithoutASocket(t *testing.T) {
+	project := shimProject(t) // its plan lists no sockets
+	t.Chdir(filepath.Join(project, "node_modules/esbuild"))
+	setIdentity(t, "esbuild", "0.25.0", "sha512-esbuild")
+	code, _, stderr := run("__shim", "-c", "touch should-not-exist")
+	if code != ExitEnvUsage || !strings.Contains(stderr, "esbuild@0.25.0 has no proxy socket in guardpm's plan") {
+		t.Errorf("code %d, stderr %q", code, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(project, "node_modules/esbuild/should-not-exist")); !os.IsNotExist(err) {
+		t.Error("the script ran")
+	}
+	onlyEntry(t, "node_modules/esbuild", runlog.Refused)
+}

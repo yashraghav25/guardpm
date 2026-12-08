@@ -470,15 +470,22 @@ Mutation-checked: 13 mutations, each caught by its test.
 **Review focus:** the refusal list and its enforcement at both ends (`approve` and the policy loader). A program name must never become a way to run a network tool, another interpreter or anything privileged.
 **Provisional commit:** `feat(approve): grant individual programs per package`
 
-### M18 — Filtering proxy
+### M18 — Filtering proxy ✅
+
+**Status:** done 2026-12-08 (commit 4f5b6fa). CI run 48029522820 is green: the proxy's tests ran under the race detector in the unit job, and the integration suite passed on both runners.
+- **What it is:** `internal/proxy`, one owner-only Unix socket per identity. It handles CONNECT and absolute-form plain HTTP and logs every request.
+- **Hostnames:** exact match after lowercasing and dropping one trailing dot. IP literals and numeric names never match, and DNS happens only after the allowlist check. `approve` now refuses IP grants.
+- **Found along the way:** Go's request reader replaces a client's `Host` header with the URL's host. The planned mismatch check was dead code, so it was dropped, and a test pins the real guarantee: upstream always sees the URL's host.
+
+Mutation-checked: 14 mutations, each caught by its test.
 
 **Blocked by:** M4 (can be built early, alongside other work).
 **Delivers:** a standalone, tested proxy component. Nothing uses it yet.
 
-- [ ] One listener per Unix socket, each tied to an allowlist
-- [ ] HTTP `CONNECT` and plain HTTP forwarding. DNS resolved by the proxy. Exact hostname matching.
-- [ ] Connection log: socket identity, host, and allowed or denied
-- [ ] Tests against the loopback test server: allowed host works, unlisted host is denied, and a client on one socket can't use another socket's allowlist
+- [x] One listener per Unix socket, each tied to an allowlist
+- [x] HTTP `CONNECT` and plain HTTP forwarding. DNS resolved by the proxy. Exact hostname matching.
+- [x] Connection log: socket identity, host, and allowed or denied
+- [x] Tests against the loopback test server: allowed host works, unlisted host is denied, and a client on one socket can't use another socket's allowlist
 
 **Review focus:** hostname parsing and matching edge cases (case, trailing dot, IP literals, ports).
 **Provisional commit:** `feat(proxy): add per-package allowlisting HTTP/CONNECT proxy`

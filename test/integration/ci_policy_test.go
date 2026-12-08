@@ -63,7 +63,7 @@ func TestCIUpgradeNeedsNewPermissions(t *testing.T) {
 	}
 	mustContain(t, r.Stdout,
 		"upgrade-target@1.0.1",
-		"changed from 1.0.0; failed with upgrade-target's current permissions (none) → needs new permissions",
+		"changed from 1.0.0; failed with upgrade-target's current permissions (none) (it tried to contact "+testServerName+") → needs new permissions",
 		"guardpm approve <name>",
 		"This install is incomplete")
 	if after := harness.Policy(t, v2); string(after) != string(committed) {

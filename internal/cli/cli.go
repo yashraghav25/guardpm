@@ -60,6 +60,8 @@ func Run(args []string, stdout, stderr io.Writer) (code int) {
 		return runExec(rest, stdout, stderr)
 	case "__shim": // hidden: npm's script shell inside the outer sandbox
 		return runShim(rest, stdout, stderr)
+	case "__forward": // hidden: a sandbox's loopback port to its proxy socket
+		return runForward(rest, stdout, stderr)
 	}
 	for _, c := range commands {
 		if c.name == name {

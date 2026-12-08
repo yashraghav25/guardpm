@@ -36,6 +36,10 @@ type Outer struct {
 	// identifies packages against. It's mounted read-only on top of the
 	// writable run folder, so nothing inside can change it.
 	PlanFile string
+	// ProxySocket is the outer sandbox's own proxy socket, inside RunDir (so
+	// already mounted): npm's way to the network, with the union of every
+	// package's hosts (spec D8). Empty: no route to the network at all.
+	ProxySocket string
 	// NodeDir is the folder holding the node binary (npm lives beside it).
 	NodeDir string
 	// Self is the host path of the guardpm binary.
@@ -78,7 +82,16 @@ func (o Outer) Args() ([]string, error) {
 		a = append(a, "--setenv", kv[0], kv[1])
 	}
 	a = append(a, "--chdir", o.ProjectDir, "--")
-	return append(a, o.Command...), nil
+	return append(a, forwarded(o.ProxySocket, o.Command)...), nil
+}
+
+// forwarded runs command under __forward when the sandbox has a proxy
+// socket (spec D8): its loopback ProxyListen leads to that socket.
+func forwarded(socket string, command []string) []string {
+	if socket == "" {
+		return command
+	}
+	return append([]string{InsideSelf, "__forward", "--socket", socket, "--listen", ProxyListen, "--"}, command...)
 }
 
 // HomeDir is the outer sandbox's HOME, inside the run folder.
@@ -95,6 +108,11 @@ func (o Outer) environment() [][2]string {
 	}
 	for k, v := range o.Env {
 		env[k] = v
+	}
+	if o.ProxySocket != "" {
+		for k, v := range proxyEnv {
+			env[k] = v
+		}
 	}
 	keys := make([]string, 0, len(env))
 	for k := range env {
@@ -122,6 +140,9 @@ func (o Outer) validate() error {
 	if !under(o.PlanFile, o.RunDir) || o.PlanFile == o.RunDir {
 		return fmt.Errorf("sandbox: the plan %q must be a file inside the run folder %q", o.PlanFile, o.RunDir)
 	}
+	if o.ProxySocket != "" && (!under(o.ProxySocket, o.RunDir) || o.ProxySocket == o.RunDir || filepath.Clean(o.ProxySocket) != o.ProxySocket) {
+		return fmt.Errorf("sandbox: the proxy socket %q must be inside the run folder %q", o.ProxySocket, o.RunDir)
+	}
 	if len(o.Command) == 0 {
 		return errors.New("sandbox: no command")
 	}
@@ -129,10 +150,8 @@ func (o Outer) validate() error {
 		if !envName.MatchString(k) {
 			return fmt.Errorf("sandbox: invalid environment variable name %q", k)
 		}
-		for _, reserved := range append(sandboxVars, ProjectEnv, PlanEnv) {
-			if k == reserved {
-				return fmt.Errorf("sandbox: %s is set by the sandbox itself", k)
-			}
+		if Reserved(k) || k == ProjectEnv || k == PlanEnv {
+			return fmt.Errorf("sandbox: %s is set by the sandbox itself", k)
 		}
 	}
 	return nil

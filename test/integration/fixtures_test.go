@@ -26,14 +26,20 @@ func newBuilder(t *testing.T) (*harness.Builder, *harness.Server, string) {
 	if err := os.WriteFile(sentinel, []byte("stands in for a file in the real home folder\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return harness.NewBuilder(t, harness.Config{Server: srv.URL, SentinelPath: sentinel}), srv, sentinel
+	// The fixtures address the server by name (M19): inside a sandbox,
+	// loopback is the sandbox's own.
+	loopback := strings.TrimPrefix(srv.URL, "http://")
+	_, port, _ := strings.Cut(loopback, ":")
+	cfg := harness.Config{Server: "http://" + testServerName + ":" + port, Loopback: loopback, SentinelPath: sentinel}
+	return harness.NewBuilder(t, cfg), srv, sentinel
 }
 
 // projectDeps returns every fixture directory to install as a normal
 // dependency, skipping the given ones. upgrade-target-1.0.1 is always
 // skipped: a project can only hold one version of upgrade-target at the top.
 func projectDeps(t *testing.T, skip ...string) []string {
-	skip = append(skip, "upgrade-target-1.0.1", "optional-fails")
+	skip = append(skip, "optional-fails")
+	skip = append(skip, secondVersions...)
 	var deps []string
 	for _, f := range harness.Fixtures(t) {
 		if !contains(skip, f.Dir) {
@@ -86,7 +92,7 @@ func TestFixturesInstallWithScriptsDisabled(t *testing.T) {
 		t.Errorf("lockfileVersion %d, want >= 2 (spec D4)", lock.LockfileVersion)
 	}
 	for _, f := range harness.Fixtures(t) {
-		if f.Dir == "upgrade-target-1.0.1" {
+		if secondVersion(f.Dir) {
 			continue
 		}
 		entry, ok := lock.Packages["node_modules/"+f.Name]
@@ -299,3 +305,14 @@ func nodePrefix(t *testing.T) string {
 	}
 	return prefix
 }
+
+// testServerName is the test server's name: under .guardpm.test, which never
+// resolves on the internet (guardpm and the probe map it to loopback).
+const testServerName = "downloads.guardpm.test"
+
+// secondVersions are fixtures that are a newer version of another fixture
+// (upgrade tests): a project can hold only one version of a package at the
+// top, so they're left out of "every fixture" projects.
+var secondVersions = []string{"upgrade-target-1.0.1", "quiet-target-1.0.1"}
+
+func secondVersion(dir string) bool { return contains(secondVersions, dir) }

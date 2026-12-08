@@ -24,6 +24,7 @@ import (
 	"github.com/yashraghav25/guardpm/internal/doctor"
 	"github.com/yashraghav25/guardpm/internal/lockfile"
 	"github.com/yashraghav25/guardpm/internal/policy"
+	"github.com/yashraghav25/guardpm/internal/proxy"
 	"github.com/yashraghav25/guardpm/internal/runlog"
 	"github.com/yashraghav25/guardpm/internal/runplan"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
@@ -84,6 +85,77 @@ type Env struct {
 	// RemovePackage deletes an installed package, by install path, and the
 	// bin links into it: an optional package whose script failed (D17).
 	RemovePackage func(installPath string) error
+	// Network starts the filtering proxy for one run (spec D8, M19).
+	Network func() Network
+}
+
+// Network is the proxy as a run uses it (*proxy.Proxy).
+type Network interface {
+	Listen(id, socketPath string, allow []string) error
+	Events() []proxy.Event
+	Close() error
+}
+
+// outerSocketID names the outer sandbox's socket in the proxy's log. An
+// install path always starts with node_modules/, so it can't clash.
+const outerSocketID = "outer"
+
+// maxSocketPath is the longest Unix socket path Linux takes (sun_path is
+// 108 bytes, with the final NUL).
+const maxSocketPath = 107
+
+// listenAll starts the run's proxy sockets in runDir/net (spec D8): one per
+// package that runs, with exactly its own hosts, and one for the outer
+// sandbox with all of them. It returns the sockets by install path.
+func listenAll(n Network, runDir string, plan decide.Plan) (map[string]string, string, error) {
+	dir := filepath.Join(runDir, "net")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return nil, "", err
+	}
+	listen := func(id, path string, allow []string) error {
+		if len(path) > maxSocketPath {
+			return fmt.Errorf("the run folder's path is too long for a Unix socket (%s); set TMPDIR to a shorter folder", path)
+		}
+		return n.Listen(id, path, allow)
+	}
+	outer := filepath.Join(dir, "outer.sock")
+	if err := listen(outerSocketID, outer, plan.Outer.Network); err != nil {
+		return nil, "", err
+	}
+	sockets := map[string]string{}
+	for i, d := range plan.Decisions {
+		if !d.Runs() {
+			continue
+		}
+		p := filepath.Join(dir, fmt.Sprintf("%d.sock", i))
+		if err := listen(d.Package.Path, p, d.Permissions.Network); err != nil {
+			return nil, "", err
+		}
+		sockets[d.Package.Path] = p
+	}
+	return sockets, outer, nil
+}
+
+// deniedByPath collects, from the proxy's own log on the host (nothing in a
+// sandbox can write to it), the hosts each socket was refused, sorted.
+func deniedByPath(events []proxy.Event) map[string][]string {
+	out := map[string][]string{}
+	for _, e := range events {
+		if e.Allowed {
+			continue
+		}
+		host := e.Host
+		if host == "" {
+			host = "(malformed request)"
+		}
+		if !slices.Contains(out[e.Socket], host) {
+			out[e.Socket] = append(out[e.Socket], host)
+		}
+	}
+	for _, hosts := range out {
+		slices.Sort(hosts)
+	}
+	return out
 }
 
 // CI runs `guardpm ci`.
@@ -139,7 +211,7 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	toRun := running(inv)
 	if len(toRun) == 0 {
 		// Nothing runs, but pins of packages no longer installed still go.
-		return e.settle(stdout, stderr, inv, pol, decisions, nil, nil, false, "\nNo dependency install scripts need to run.")
+		return e.settle(stdout, stderr, inv, pol, decisions, nil, nil, nil, false, "\nNo dependency install scripts need to run.")
 	}
 
 	// ---- phase 3: run install scripts with npm rebuild, inside the outer
@@ -154,22 +226,43 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	if err != nil {
 		return fail("creating the run log: %v", err)
 	}
-	planFile, err := runplan.Write(runDir, e.plan(decisions, logFile))
+	// The network: the proxy on the host, one socket per package (D8).
+	netw := e.Network()
+	netClosed := false
+	defer func() {
+		if !netClosed {
+			netw.Close()
+		}
+	}()
+	sockets, outerSocket, err := listenAll(netw, runDir, decisions)
+	if err != nil {
+		return fail("starting the network proxy: %v", err)
+	}
+	planFile, err := runplan.Write(runDir, e.plan(decisions, logFile, sockets))
 	if err != nil {
 		return fail("writing the run plan: %v", err)
 	}
 	outer := sandbox.Outer{
-		ProjectDir: e.ProjectDir,
-		RunDir:     runDir,
-		PlanFile:   planFile,
-		NodeDir:    e.NodeDir,
-		Self:       e.Self,
-		Env:        npmSandboxEnv(runDir, e.NodeDir, e.NodeHeaders),
-		Command:    RebuildCommand,
+		ProjectDir:  e.ProjectDir,
+		RunDir:      runDir,
+		PlanFile:    planFile,
+		ProxySocket: outerSocket,
+		NodeDir:     e.NodeDir,
+		Self:        e.Self,
+		Env:         npmSandboxEnv(runDir, e.NodeDir, e.NodeHeaders),
+		Command:     RebuildCommand,
 	}
-	say("running the install scripts of %s with `%s` inside guardpm's outer sandbox (no home folder, no network, no secrets), each package in its own inner sandbox",
+	say("running the install scripts of %s with `%s` inside guardpm's outer sandbox (no home folder, no secrets, network only through guardpm's proxy), each package in its own inner sandbox",
 		plural(len(toRun), "package"), strings.Join(RebuildCommand, " "))
 	res, err := e.Outer(outer, stdout, stderr)
+	// The sandbox is gone: nothing can use the proxy any more, so its log is
+	// complete.
+	netw.Close()
+	netClosed = true
+	contacted := deniedByPath(netw.Events())
+	if hosts := contacted[outerSocketID]; len(hosts) > 0 {
+		fmt.Fprintf(stderr, "guardpm ci: warning: npm itself (in the outer sandbox) tried to contact %s, which no package is allowed\n", strings.Join(hosts, ", "))
+	}
 	switch {
 	case err != nil:
 		return fail("couldn't start the outer sandbox: %v", err)
@@ -207,7 +300,7 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 
 	// ---- outcomes: optional packages whose scripts failed are removed, as
 	// npm ci would (D17); then the policy follows the results (D5). ----
-	outs, remove := outcomes(inv, entries)
+	outs, remove := outcomes(inv, entries, contacted)
 	for _, p := range remove {
 		if err := e.RemovePackage(p.Path); err != nil {
 			return fail("removing the optional package %s: %v", label(p), err)
@@ -217,10 +310,10 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	summary := "\nInstall scripts were stopped part-way, so this install is incomplete."
 	if !npmFailed {
 		summary = fmt.Sprintf(
-			"\nInstall scripts ran for %s, each in its own sandbox: only its own folder writable, only the programs its\npermissions allow, no network, no secrets. Network and environment grants take effect from milestones M19 and M20.",
+			"\nInstall scripts ran for %s, each in its own sandbox: only its own folder writable, only the programs and\nhosts its permissions allow, no secrets. Environment grants take effect from milestone M20.",
 			plural(len(toRun), "package"))
 	}
-	return e.settle(stdout, stderr, inv, pol, decisions, outs, triedByPath(entries), npmFailed, summary)
+	return e.settle(stdout, stderr, inv, pol, decisions, outs, triedByPath(entries), contacted, npmFailed, summary)
 }
 
 // triedByPath collects what each package's failed scripts tried to execute
@@ -244,7 +337,7 @@ func triedByPath(entries []runlog.Entry) map[string][]string {
 // before writing, policy.Widens double-checks that no package's permissions
 // grew (M15 review focus).
 func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *policy.Policy,
-	plan decide.Plan, outs map[string]decide.Outcome, tried map[string][]string, failed bool, summary string) Outcome {
+	plan decide.Plan, outs map[string]decide.Outcome, tried, contacted map[string][]string, failed bool, summary string) Outcome {
 	applied := decide.Apply(plan, pol, outs)
 	blocked := failed
 	byPath := map[string]lockfile.Package{}
@@ -262,7 +355,7 @@ func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *polic
 			!slices.Contains(downloadAndRun, p.Name) {
 			downloadAndRun = append(downloadAndRun, p.Name)
 		}
-		line, stops := describe(res, p, outs[p.Path], tried[p.Path])
+		line, stops := describe(res, p, outs[p.Path], tried[p.Path], contacted[p.Path])
 		if line != "" {
 			lines = append(lines, line)
 		}
@@ -310,13 +403,21 @@ func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *polic
 // describe is one package's line in the results, and whether its verdict
 // fails the install. A package that succeeded with nothing to change is
 // left out.
-func describe(res decide.Result, p lockfile.Package, o decide.Outcome, tried []string) (string, bool) {
+func describe(res decide.Result, p lockfile.Package, o decide.Outcome, tried, contacted []string) (string, bool) {
 	d := res.Decision
 	name := fmt.Sprintf("%-32s", d.Package.Name+"@"+d.Package.Version)
-	// Programs Landlock refused to run (spec D7): usually why it failed.
-	why := ""
+	// Programs Landlock refused to run (spec D7) and hosts the proxy refused
+	// (D8): usually why it failed.
+	var reasons []string
 	if len(tried) > 0 {
-		why = " (it tried to execute " + strings.Join(tried, ", ") + ")"
+		reasons = append(reasons, "it tried to execute "+strings.Join(tried, ", "))
+	}
+	if len(contacted) > 0 {
+		reasons = append(reasons, "it tried to contact "+strings.Join(contacted, ", "))
+	}
+	why := ""
+	if len(reasons) > 0 {
+		why = " (" + strings.Join(reasons, "; ") + ")"
 	}
 	from := ""
 	if len(d.ApprovedPins) > 0 {
@@ -327,9 +428,10 @@ func describe(res decide.Result, p lockfile.Package, o decide.Outcome, tried []s
 		from = " from " + strings.Join(vs, ", ")
 	}
 	removed := ""
-	if p.Optional && o == decide.Failed {
+	if p.Optional && o == decide.Failed && len(contacted) == 0 {
 		// D17: the install goes on without it, but the report still says
-		// whether it's "broken here" or "wants more access".
+		// whether it's "broken here" or "wants more access". A refused
+		// connection is a violation, though: being optional never softens it.
 		removed = "; it's optional, so it was removed and the install goes on"
 	}
 	stops := removed == ""
@@ -388,7 +490,7 @@ func readPolicy(fsys fs.FS) (*policy.Policy, error) {
 
 // plan is the run plan the shim works from: every scripted package with its
 // lockfile identity and decide's verdict (spec D7, milestone M13).
-func (e Env) plan(decisions decide.Plan, runLog string) *runplan.Plan {
+func (e Env) plan(decisions decide.Plan, runLog string, sockets map[string]string) *runplan.Plan {
 	timeout := e.ScriptTimeout
 	if timeout <= 0 {
 		timeout = DefaultScriptTimeout
@@ -410,6 +512,7 @@ func (e Env) plan(decisions decide.Plan, runLog string) *runplan.Plan {
 			Optional:    d.Package.Optional,
 			DeniedByNPM: d.Status == decide.DeniedByNPM,
 			Status:      string(d.Status),
+			Socket:      sockets[d.Package.Path],
 			Permissions: runplan.Permissions{
 				Network:      d.Permissions.Network,
 				BuildTools:   d.Permissions.BuildTools,

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -19,7 +20,40 @@ import (
 const (
 	InsideHome = "/home/sandbox"        // the fake HOME (decoys arrive in M21)
 	InsideSelf = "/opt/guardpm/guardpm" // this binary, for the __exec helper
+	// InsideProxySocket is where an inner sandbox finds its package's own
+	// proxy socket, and nothing else of the run folder (spec D8, M19).
+	InsideProxySocket = "/run/guardpm/proxy.sock"
 )
+
+// ProxyListen is where __forward listens inside every sandbox. Each sandbox
+// has its own network namespace, so the address can be the same in all of
+// them and nothing outside can reach it.
+const ProxyListen = "127.0.0.1:3128"
+
+// proxyEnv points every way a script finds a proxy at __forward (spec D8):
+// the common variables in both spellings, npm's config, and Node's own
+// switch for its built-in HTTP clients. A script that ignores them can't
+// connect at all.
+var proxyEnv = map[string]string{
+	"HTTP_PROXY": "http://" + ProxyListen, "HTTPS_PROXY": "http://" + ProxyListen,
+	"http_proxy": "http://" + ProxyListen, "https_proxy": "http://" + ProxyListen,
+	"npm_config_proxy": "http://" + ProxyListen, "npm_config_https_proxy": "http://" + ProxyListen,
+	"NODE_USE_ENV_PROXY": "1",
+}
+
+// noProxyEnv would let a client skip the proxy for some hosts; it would only
+// fail (there's no other route), but the sandbox never passes them on.
+var noProxyEnv = []string{"NO_PROXY", "no_proxy", "ALL_PROXY", "all_proxy"}
+
+// Reserved reports whether a variable is the sandbox's own (or one it never
+// passes on): callers must not put it in Env.
+func Reserved(name string) bool {
+	if slices.Contains(sandboxVars, name) || slices.Contains(noProxyEnv, name) {
+		return true
+	}
+	_, ok := proxyEnv[name]
+	return ok
+}
 
 // Inner describes the sandbox one package's install script runs in (D7).
 type Inner struct {
@@ -46,6 +80,10 @@ type Inner struct {
 	Path string
 	// Hardening adds --disable-userns (bubblewrap 0.8.0+, spec D18 U2).
 	Hardening bool
+	// ProxySocket is this package's proxy socket (absolute, as the outer
+	// sandbox sees it), mounted at InsideProxySocket; the proxy variables
+	// then point at __forward. Empty: no route to the network at all.
+	ProxySocket string
 	// Command is what runs inside, in PackageDir.
 	Command []string
 }
@@ -82,12 +120,21 @@ func (in Inner) Args() ([]string, error) {
 		// renamed or removed, so the script can't swap it out either.
 		"--ro-bind-try", nested, nested,
 		"--dir", InsideHome,
-		"--remount-ro", "/", // everything else in the sandbox's own root is read-only too
 	)
+	if in.ProxySocket != "" {
+		// Its own socket, and only that: never the run folder it lives in,
+		// which holds every other package's (M19 review focus). Read-only
+		// doesn't stop connect() (M2 P5).
+		a = append(a, "--ro-bind", in.ProxySocket, InsideProxySocket)
+	}
+	a = append(a, "--remount-ro", "/") // everything else in the sandbox's own root is read-only too
 	for _, kv := range in.environment() {
 		a = append(a, "--setenv", kv[0], kv[1])
 	}
 	a = append(a, "--chdir", in.PackageDir, "--")
+	if in.ProxySocket != "" {
+		return append(a, forwarded(InsideProxySocket, in.Command)...), nil
+	}
 	return append(a, in.Command...), nil
 }
 
@@ -103,6 +150,11 @@ func (in Inner) environment() [][2]string {
 	}
 	for k, v := range in.Env {
 		env[k] = v
+	}
+	if in.ProxySocket != "" {
+		for k, v := range proxyEnv {
+			env[k] = v
+		}
 	}
 	keys := make([]string, 0, len(env))
 	for k := range env {
@@ -140,14 +192,15 @@ func (in Inner) validate() error {
 			}
 		}
 	}
+	if in.ProxySocket != "" && (!filepath.IsAbs(in.ProxySocket) || filepath.Clean(in.ProxySocket) != in.ProxySocket) {
+		return fmt.Errorf("sandbox: ProxySocket must be a clean absolute path, got %q", in.ProxySocket)
+	}
 	for k := range in.Env {
 		if !envName.MatchString(k) {
 			return fmt.Errorf("sandbox: invalid environment variable name %q", k)
 		}
-		for _, reserved := range sandboxVars {
-			if k == reserved {
-				return fmt.Errorf("sandbox: %s is set by the sandbox itself", k)
-			}
+		if Reserved(k) {
+			return fmt.Errorf("sandbox: %s is set by the sandbox itself", k)
 		}
 	}
 	return nil

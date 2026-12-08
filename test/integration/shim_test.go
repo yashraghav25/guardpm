@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yashraghav25/guardpm/internal/proxy"
 	"github.com/yashraghav25/guardpm/internal/runlog"
 	"github.com/yashraghav25/guardpm/internal/runplan"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
@@ -48,6 +49,18 @@ func newShimEnv(t *testing.T) shimEnv {
 		Path: "node_modules/" + outsider, Name: outsider, Version: "1.0.0",
 		Integrity: lockIntegrity(t, e.proj, outsider), Status: "new",
 	}
+	// Its proxy socket (M19), with no hosts allowed, on a short path.
+	netDir, err := os.MkdirTemp("", "gsn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(netDir) })
+	p := proxy.New()
+	pkg.Socket = filepath.Join(netDir, "0.sock")
+	if err := p.Listen(pkg.Path, pkg.Socket, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close() })
 	runDir := t.TempDir()
 	runLog, err := runlog.Create(runDir)
 	if err != nil {
@@ -214,5 +227,24 @@ func TestShimOptionalFailures(t *testing.T) {
 	}
 	if log[2].Action != runlog.OptionalFailed || log[2].Reason == "" {
 		t.Errorf("the skipped script was recorded as %+v", log[2])
+	}
+}
+
+// M19 review focus, inside the sandbox: a script sees its own proxy socket
+// and nothing else of where the sockets live.
+func TestShimSandboxSeesOnlyItsOwnSocket(t *testing.T) {
+	e := newShimEnv(t)
+	netDir := filepath.Dir(e.pkg.Socket)
+	r := e.call(outsider, "1.0.0", e.pkg.Integrity,
+		"ls -A /run/guardpm; if ls "+netDir+" >/dev/null 2>&1; then echo SOCKET-DIR-VISIBLE; fi; echo HTTP_PROXY=$HTTP_PROXY")
+	if r.Code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", r.Code, r.Stdout, r.Stderr)
+	}
+	lines := strings.Fields(r.Stdout)
+	if len(lines) < 2 || lines[0] != "proxy.sock" || strings.Contains(r.Stdout, "SOCKET-DIR-VISIBLE") {
+		t.Errorf("the sandbox sees: %q", r.Stdout)
+	}
+	if !strings.Contains(r.Stdout, "HTTP_PROXY=http://"+sandbox.ProxyListen) {
+		t.Errorf("no proxy variable: %q", r.Stdout)
 	}
 }

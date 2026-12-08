@@ -16,9 +16,11 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/yashraghav25/guardpm/internal/decide"
 	"github.com/yashraghav25/guardpm/internal/doctor"
 	"github.com/yashraghav25/guardpm/internal/lockfile"
 	"github.com/yashraghav25/guardpm/internal/policy"
+	"github.com/yashraghav25/guardpm/internal/proxy"
 	"github.com/yashraghav25/guardpm/internal/runlog"
 	"github.com/yashraghav25/guardpm/internal/runplan"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
@@ -53,6 +55,39 @@ type fakeEnv struct {
 	frozen  bool             // --frozen-policy
 	written []*policy.Policy // policies saved
 	removed []string         // packages removed (D17)
+
+	net fakeNet // the proxy (M19)
+}
+
+// fakeNet stands in for the proxy: it records every socket asked for, and
+// reports the events a test plants (as if scripts had tried to connect).
+type fakeNet struct {
+	listens map[string]netListen // by id
+	events  []proxy.Event
+	closed  bool
+}
+
+type netListen struct {
+	path  string
+	allow []string
+}
+
+func (n *fakeNet) Listen(id, path string, allow []string) error {
+	if n.listens == nil {
+		n.listens = map[string]netListen{}
+	}
+	if _, dup := n.listens[id]; dup {
+		return errors.New("duplicate socket id " + id)
+	}
+	n.listens[id] = netListen{path: path, allow: slices.Clone(allow)}
+	return nil
+}
+func (n *fakeNet) Events() []proxy.Event { return n.events }
+func (n *fakeNet) Close() error          { n.closed = true; return nil }
+
+// denied plants a refused connection from the package at path.
+func (f *fakeEnv) denied(path, host string) {
+	f.net.events = append(f.net.events, proxy.Event{Socket: path, Host: host, Port: 443, Method: "CONNECT"})
 }
 
 // perfectShim is the run log of a run where npm handed every install script
@@ -161,6 +196,7 @@ func (f *fakeEnv) env() Env {
 			f.removed = append(f.removed, installPath)
 			return nil
 		},
+		Network: func() Network { return &f.net },
 		Outer: func(o sandbox.Outer, stdout, stderr io.Writer) (sandbox.Result, error) {
 			f.outers = append(f.outers, o)
 			f.runDirSeen = map[string][]byte{}
@@ -200,7 +236,14 @@ func (f *fakeEnv) env() Env {
 
 func (f *fakeEnv) run(t *testing.T) (Outcome, string, string) {
 	t.Helper()
-	f.tempDir = t.TempDir()
+	// A short folder: t.TempDir() carries the test's name, and sockets need
+	// paths under 108 bytes (listenAll refuses longer ones).
+	dir, err := os.MkdirTemp("", "gt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	f.tempDir = dir
 	var out, errb strings.Builder
 	o := CI(f.env(), &out, &errb)
 	if entries, _ := os.ReadDir(f.tempDir); len(entries) != 0 {
@@ -384,7 +427,7 @@ func TestFetchThenRebuildInTheOuterSandbox(t *testing.T) {
 	for _, s := range []string{
 		"fetched 3 packages; no package code ran.",
 		"running the install scripts of 2 packages with `npm rebuild --script-shell=" + sandbox.ShimPath + " --dangerously-allow-all-scripts`",
-		"inside guardpm's outer sandbox (no home folder, no network, no secrets), each package in its own inner sandbox",
+		"inside guardpm's outer sandbox (no home folder, no secrets, network only through guardpm's proxy), each package in its own inner sandbox",
 		"completeness check passed: 2 install scripts of 2 packages went through guardpm's shim.",
 		"Install scripts ran for 2 packages, each in its own sandbox",
 		"Done.",
@@ -410,12 +453,147 @@ func TestFetchThenRebuildInTheOuterSandbox(t *testing.T) {
 	if plan.ProjectDir != "/home/dev/app" || plan.NodeDir != "/usr/local/bin" || !plan.Hardening || plan.ScriptTimeoutSeconds != 600 {
 		t.Errorf("plan = %+v", plan)
 	}
+	sock := func(n string) string { return filepath.Join(ob.RunDir, "net", n+".sock") }
 	wantPkgs := []runplan.Package{
-		{Path: "node_modules/addon", Name: "addon", Version: "1.0.0", Status: "new", Permissions: runplan.Permissions{}},
-		{Path: "node_modules/esbuild", Name: "esbuild", Version: "0.25.0", Integrity: "sha512-esbuild", Status: "new", Permissions: runplan.Permissions{}},
+		{Path: "node_modules/addon", Name: "addon", Version: "1.0.0", Status: "new", Permissions: runplan.Permissions{}, Socket: sock("0")},
+		{Path: "node_modules/esbuild", Name: "esbuild", Version: "0.25.0", Integrity: "sha512-esbuild", Status: "new", Permissions: runplan.Permissions{}, Socket: sock("1")},
 	}
 	if !reflect.DeepEqual(plan.Packages, wantPkgs) {
 		t.Errorf("plan packages:\n got %+v\nwant %+v", plan.Packages, wantPkgs)
+	}
+	// The network (M19): one socket per package, each with its own hosts
+	// (none here), one for the outer sandbox, and all of them closed once the
+	// sandbox is gone.
+	if ob.ProxySocket != sock("outer") {
+		t.Errorf("outer socket %q", ob.ProxySocket)
+	}
+	wantNet := map[string]netListen{
+		"outer":                {path: sock("outer")},
+		"node_modules/addon":   {path: sock("0")},
+		"node_modules/esbuild": {path: sock("1")},
+	}
+	if !reflect.DeepEqual(f.net.listens, wantNet) {
+		t.Errorf("sockets:\n got %+v\nwant %+v", f.net.listens, wantNet)
+	}
+	if !f.net.closed {
+		t.Error("the proxy wasn't closed")
+	}
+}
+
+// Each package's socket allows exactly its own hosts; the outer one, all of
+// them; a package that doesn't run gets none (M19 review focus).
+func TestEachSocketGetsItsOwnHosts(t *testing.T) {
+	f := newFake()
+	pol := approved("a", "1.0.0", policy.Permissions{Network: []string{"a.example"}})
+	pol.AddPin("b", policy.Pin{Version: "1.0.0", Integrity: sri("b@1.0.0")})
+	pol.Grant("b", policy.Permissions{Network: []string{"b.example", "shared.example"}})
+	f.project(pol, pkgSpec{name: "a", version: "1.0.0"}, pkgSpec{name: "b", version: "1.0.0"}, pkgSpec{name: "c", version: "1.0.0"})
+	if o, _, errOut := f.run(t); o != OK {
+		t.Fatalf("outcome %v\n%s", o, errOut)
+	}
+	got := map[string][]string{}
+	for id, l := range f.net.listens {
+		got[id] = l.allow
+	}
+	want := map[string][]string{
+		"outer":          {"a.example", "b.example", "shared.example"},
+		"node_modules/a": {"a.example"},
+		"node_modules/b": {"b.example", "shared.example"},
+		"node_modules/c": nil,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("allowlists:\n got %v\nwant %v", got, want)
+	}
+	paths := map[string]bool{}
+	for _, l := range f.net.listens {
+		if paths[l.path] {
+			t.Errorf("two sockets share %s", l.path)
+		}
+		paths[l.path] = true
+	}
+	plan := seenPlan(t, f)
+	for _, p := range plan.Packages {
+		if p.Socket != f.net.listens[p.Path].path {
+			t.Errorf("%s: plan socket %q, listener %q", p.Path, p.Socket, f.net.listens[p.Path].path)
+		}
+	}
+}
+
+// A refused connection is a violation even when the script exits 0
+// (spec D5, D8; benchmark A9): the package fails, and nothing is pinned.
+func TestDeniedConnectionsFailThePackage(t *testing.T) {
+	tests := []struct {
+		name   string
+		policy *policy.Policy
+		pkg    pkgSpec
+		want   string
+	}{
+		{"new", nil, pkgSpec{name: "a", version: "1.0.0"},
+			"new; its install scripts failed with no permissions (it tried to contact evil.example) → needs approval"},
+		{"changed, quietly trying a new host (A9)", approved("a", "1.0.0", policy.Permissions{Network: []string{"ok.example"}}), pkgSpec{name: "a", version: "1.0.1"},
+			"changed from 1.0.0; failed with a's current permissions (network: ok.example) (it tried to contact evil.example) → needs new permissions"},
+		{"approved", approved("a", "1.0.0", policy.Permissions{}), pkgSpec{name: "a", version: "1.0.0"},
+			"approved; its install scripts failed (it tried to contact evil.example) → blocked"},
+		{"optional: never softened", nil, pkgSpec{name: "a", version: "1.0.0", optional: true},
+			"(it tried to contact evil.example) → needs approval"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake()
+			f.project(tt.policy, tt.pkg)
+			f.denied("node_modules/a", "evil.example") // the script exits 0 (perfectShim)
+			o, out, _ := f.run(t)
+			if o != Incomplete || !strings.Contains(out, tt.want) || strings.Contains(out, "Done.") {
+				t.Errorf("outcome %v, output:\n%s", o, out)
+			}
+			if strings.Contains(out, "it was removed") || len(f.removed) != 0 {
+				t.Error("a package that tried a refused host was treated as an optional failure")
+			}
+			for _, w := range f.written {
+				if e := w.Packages["a"]; e != nil && slices.ContainsFunc(e.Pins, func(p policy.Pin) bool { return p.Version == tt.pkg.version && tt.policy == nil }) {
+					t.Error("a package that tried a refused host was pinned")
+				}
+			}
+		})
+	}
+}
+
+// npm itself being refused only warns: the packages decide the outcome.
+func TestOuterDenialsWarn(t *testing.T) {
+	f := newFake()
+	f.project(nil, pkgSpec{name: "a", version: "1.0.0"})
+	f.denied("outer", "registry.example")
+	o, _, errOut := f.run(t)
+	if o != OK || !strings.Contains(errOut, "warning: npm itself (in the outer sandbox) tried to contact registry.example") {
+		t.Errorf("outcome %v, stderr:\n%s", o, errOut)
+	}
+}
+
+func TestTestHosts(t *testing.T) {
+	got := testHosts("downloads.guardpm.test=127.0.0.1, Other.GUARDPM.test=::1,github.com=127.0.0.1,x.guardpm.test=10.0.0.1,bad,y.guardpm.test=")
+	if len(got) != 2 || got["downloads.guardpm.test"].String() != "127.0.0.1" || got["other.guardpm.test"].String() != "::1" {
+		t.Errorf("testHosts = %v; only *.guardpm.test names on loopback addresses count", got)
+	}
+	if len(testHosts("")) != 0 {
+		t.Error("empty setting")
+	}
+}
+
+func TestSocketPathsMustFit(t *testing.T) {
+	// A real folder whose socket paths would be too long: it must be the
+	// length that refuses them, not a missing folder.
+	long := filepath.Join(os.TempDir(), "gt-"+strings.Repeat("x", 100))
+	if err := os.MkdirAll(long, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(long) })
+	n := &fakeNet{}
+	_, _, err := listenAll(n, long, decide.Plan{})
+	if err == nil || !strings.Contains(err.Error(), "too long for a Unix socket") {
+		t.Errorf("err = %v, want the path refused as too long", err)
+	}
+	if len(n.listens) != 0 {
+		t.Errorf("listened anyway: %v", n.listens)
 	}
 }
 

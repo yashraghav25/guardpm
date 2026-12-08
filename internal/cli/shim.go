@@ -102,6 +102,13 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
+	// Its own proxy socket, and only that one (spec D8, M19 review focus).
+	// Every package that runs has one, even without network grants, so its
+	// attempts are refused and logged rather than invisible.
+	if id.Package.Socket == "" {
+		return refuseAndRecord("%s@%s has no proxy socket in guardpm's plan", entry.Name, entry.Version)
+	}
+
 	// This binary, for the inner sandbox's __exec helper. Inside the outer
 	// sandbox that's sandbox.InsideSelf.
 	self, err := os.Executable()
@@ -141,6 +148,7 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 		Hardening:   plan.Hardening,
 		Env:         npmVariables(os.Environ()),
 		Path:        os.Getenv("PATH"), // npm's, for this script (see sandbox.Inner.Path)
+		ProxySocket: id.Package.Socket,
 		Command:     command,
 	}
 	bwargs, err := in.Args()
@@ -212,12 +220,13 @@ var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // npmVariables are the npm_* variables npm set for this script (spec D9):
 // its lifecycle variables and npm's config. Nothing else of the outer
-// sandbox's environment reaches the inner one.
+// sandbox's environment reaches the inner one, and none the inner sandbox
+// sets itself (npm_config_proxy points at the script's own forwarder, M19).
 func npmVariables(environ []string) map[string]string {
 	out := map[string]string{}
 	for _, kv := range environ {
 		k, v, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(k, "npm_") && envName.MatchString(k) {
+		if strings.HasPrefix(k, "npm_") && envName.MatchString(k) && !sandbox.Reserved(k) {
 			out[k] = v
 		}
 	}

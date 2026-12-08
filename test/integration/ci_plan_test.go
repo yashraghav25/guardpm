@@ -28,7 +28,7 @@ func TestCIPlanBeforeAndAfterFetch(t *testing.T) {
 	}
 	flagged, gypOnly := 0, 0
 	for _, f := range harness.Fixtures(t) {
-		if f.Dir == "upgrade-target-1.0.1" {
+		if secondVersion(f.Dir) {
 			continue
 		}
 		label := f.Name + "@" + f.Version

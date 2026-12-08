@@ -132,11 +132,17 @@ func expectedEvents(p lockfile.Package) []string {
 //   - Failed if any of its scripts failed or was stopped, including an
 //     optional package's failure (D17: it's removed, and still reported as
 //     needing approval or new permissions);
+//   - Failed, too, if the proxy refused it a connection (contacted, from
+//     the proxy's own log): that trips a rule even when the script ignored
+//     the error and exited 0 (spec D5, D8; benchmark A9: a changed package
+//     that quietly tries a new host needs new permissions, it isn't
+//     re-pinned). Being optional never softens it: such a package isn't
+//     removed, and the install fails;
 //   - Succeeded only if every expected script ran and exited 0;
 //   - NotRun otherwise (npm stopped first, or it was never expected to run).
 //
 // It also returns the optional packages to remove, as npm ci would.
-func outcomes(inv lockfile.Inventory, entries []runlog.Entry) (map[string]decide.Outcome, []lockfile.Package) {
+func outcomes(inv lockfile.Inventory, entries []runlog.Entry, contacted map[string][]string) (map[string]decide.Outcome, []lockfile.Package) {
 	type seen struct {
 		ok             map[string]bool // events that ran and exited 0
 		failed, optOut bool
@@ -170,6 +176,8 @@ func outcomes(inv lockfile.Inventory, entries []runlog.Entry) (map[string]decide
 		}
 		s := byPath[p.Path]
 		switch {
+		case len(contacted[p.Path]) > 0:
+			out[p.Path] = decide.Failed // a violation, whatever the exit code
 		case s == nil:
 			out[p.Path] = decide.NotRun
 		case s.failed:

@@ -1,0 +1,11 @@
+{
+  "name": "quiet-target",
+  "version": "1.0.1",
+  "scripts": {
+    "postinstall": "node probe.js postinstall writeOwn postEnv NPM_TOKEN"
+  },
+  "guardpmFixture": {
+    "kind": "upgrade",
+    "purpose": "The hijacked patch release, done quietly: it tries to send NPM_TOKEN to a new host and ignores the failure, so the script still exits 0. Under 1.0.0's policy the refused connection alone must block it as 'needs new permissions' (spec D5, D8; benchmark A9)."
+  }
+}

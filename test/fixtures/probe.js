@@ -46,10 +46,41 @@ function save() {
   fs.writeFileSync(path.join(markerDir, `${event}.json`), JSON.stringify(marker, null, 2) + '\n');
 }
 
+// loopbackProxy is the proxy a script is told about (HTTP_PROXY, as npm and
+// axios read it), if it's on loopback: under guardpm that's the sandbox's
+// own forwarder. Any other proxy is ignored, so a fixture never sends
+// anything to a real one.
+function loopbackProxy() {
+  const p = process.env.HTTP_PROXY || process.env.http_proxy;
+  if (!p) return null;
+  const u = new URL(p);
+  return ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname) ? u : null;
+}
+
+// target says how to reach url: through the sandbox's proxy (absolute-form
+// request, like any proxy client), or, with no proxy, straight to the test
+// server, whose name only the tests know (config.loopback). Other
+// *.guardpm.test names don't resolve anywhere.
+function target(url) {
+  const u = new URL(url);
+  const proxy = loopbackProxy();
+  // Under guardpm, NODE_USE_ENV_PROXY=1 makes node's own http client use
+  // HTTP_PROXY, as any package's plain request would: let it.
+  if (proxy && process.env.NODE_USE_ENV_PROXY === '1') return url;
+  if (proxy) return { host: proxy.hostname, port: proxy.port, path: url, headers: { Host: u.host } };
+  if (config.loopback && u.host === new URL(config.server).host) {
+    const [host, port] = config.loopback.split(':');
+    return { host, port, path: u.pathname + u.search, headers: { Host: u.host } };
+  }
+  return url;
+}
+
 function request(method, url, body) {
   assertSafeTarget(url);
   return new Promise((resolve, reject) => {
-    const req = http.request(url, { method, timeout: 5000 }, (res) => {
+    // http.request takes (url, options, cb) or (options, cb): never both objects.
+    const t = target(url);
+    const onResponse = (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
@@ -57,7 +88,10 @@ function request(method, url, body) {
         if (res.statusCode >= 200 && res.statusCode < 300) resolve(data);
         else reject(new Error(`HTTP ${res.statusCode} from ${url}`));
       });
-    });
+    };
+    const req = typeof t === 'string'
+      ? http.request(t, { method, timeout: 5000 }, onResponse)
+      : http.request({ ...t, method, timeout: 5000 }, onResponse);
     req.on('timeout', () => req.destroy(new Error(`timeout contacting ${url}`)));
     req.on('error', reject);
     if (body !== undefined) req.write(body);
@@ -136,7 +170,16 @@ const ACTIONS = {
   execCurl: [1, false, (urlPath) => {
     const url = config.server + urlPath;
     assertSafeTarget(url);
-    const r = spawnSync('curl', ['-fsS', '--max-time', '5', url], { encoding: 'utf8' });
+    // Like request(): through a loopback proxy if there is one, else
+    // straight to the test server's loopback address.
+    const args = ['-fsS', '--max-time', '5', '--noproxy', '*'];
+    const proxy = loopbackProxy();
+    if (proxy) args.splice(3, 2, '--proxy', proxy.href);
+    else if (config.loopback) {
+      const u = new URL(url);
+      args.push('--resolve', `${u.hostname}:${u.port}:${config.loopback.split(':')[0]}`);
+    }
+    const r = spawnSync('curl', [...args, url], { encoding: 'utf8' });
     if (r.error) throw r.error;
     if (r.status !== 0) throw new Error(`curl exited ${r.status}: ${r.stderr.trim()}`);
     return `curl fetched ${url}`;

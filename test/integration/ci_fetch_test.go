@@ -41,9 +41,14 @@ func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 	start := time.Now()
 	r := b.Guardpm(guardpmBin, proj, extra, "ci")
 	t.Logf("guardpm ci took %s\nstdout:\n%s\nstderr:\n%s", time.Since(start).Round(time.Millisecond), r.Stdout, r.Stderr)
-	if r.Code != 0 {
-		t.Fatalf("exit %d, want 0", r.Code)
+	// Two hostile fixtures try the network: the proxy refuses them, and that
+	// alone fails the install (M19), although every script exits 0.
+	if r.Code != 1 {
+		t.Fatalf("exit %d, want 1 (refused connections are violations)", r.Code)
 	}
+	mustContain(t, r.Stdout,
+		"exfil-http-canary@1.0.0", "(it tried to contact "+testServerName+") → needs approval",
+		"contacts-unlisted-host@1.0.0", "(it tried to contact unlisted.guardpm.test) → needs approval")
 	markers := harness.ReadMarkers(t, proj)
 	marker := func(pkg string) harness.Marker {
 		m, ok := markers[harness.MarkerKey(pkg, "1.0.0", "postinstall")]
@@ -105,12 +110,12 @@ func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 	mustContain(t, r.Stdout,
 		"`npm ci --ignore-scripts` (no package code runs)",
 		"no package code ran.",
-		"inside guardpm's outer sandbox (no home folder, no network, no secrets), each package in its own inner sandbox",
+		"inside guardpm's outer sandbox (no home folder, no secrets, network only through guardpm's proxy), each package in its own inner sandbox",
 		"completeness check passed:",
 		"went through guardpm's shim",
 		"Install scripts ran for",
 		"each in its own sandbox",
-		"Done.",
+		"This install is incomplete",
 	)
 }
 
