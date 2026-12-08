@@ -4,8 +4,51 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/yashraghav25/guardpm/internal/allow"
 )
+
+var programName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
+
+// refusedFamilies catches shells, interpreters, compilers and network tools
+// under any version, variant or target (python3.12, perl5.38, gcc-13,
+// x86_64-linux-gnu-gcc-13, ld.bfd, nc.openbsd, nc.traditional), which an
+// exact-name list would miss.
+var refusedFamilies = regexp.MustCompile(`^(?:[a-z0-9_]+-)*(?:` +
+	`python|perl|ruby|php|lua|luajit|tclsh|wish|expect|java|jshell|deno|bun|nodejs|pwsh|` +
+	`awk|gawk|mawk|nawk|bash|zsh|ksh|mksh|csh|tcsh|fish|busybox|toybox|` +
+	`gcc|g\+\+|cc|c\+\+|clang|clang\+\+|cpp|ld|as|ccache|distcc|` +
+	`curl|wget|nc|ncat|netcat|socat|ssh|scp|sftp|rsync|ftp|telnet` +
+	`)(?:[0-9][0-9.]*)?(?:[-.][a-z0-9][a-z0-9.+]*)*$`)
+
+// ValidProgram checks a program grant (spec D7, M17c) by name alone, wherever
+// it comes from: `guardpm approve --allow-program` and the policy file
+// itself, so a hand edit meets the same refusals. A grant is a plain program
+// name, looked up in the system folders at run time; it can never name a
+// network tool, another shell or interpreter, a compiler (those come only
+// with --build-tools) or a privilege tool. (At run time the name is also
+// resolved and refused if it's the same file as one of those, or setuid:
+// see allow.For.)
+func ValidProgram(name string) error {
+	switch {
+	case strings.Contains(name, "/"):
+		return fmt.Errorf("%q is a path; give a program's name (it's looked up in the system folders)", name)
+	case !programName.MatchString(name):
+		return fmt.Errorf("%q isn't a program name", name)
+	}
+	if why, ok := allow.Never[name]; ok {
+		return fmt.Errorf("%s can't be granted to an install script: %s", name, why)
+	}
+	if slices.Contains(allow.BuildTools, name) {
+		return fmt.Errorf("%s is a build tool: grant --build-tools instead", name)
+	}
+	if refusedFamilies.MatchString(strings.ToLower(name)) {
+		return fmt.Errorf("%s looks like a shell, interpreter, compiler or network tool, which can't be granted to an install script", name)
+	}
+	return nil
+}
 
 // ValidHost checks a network grant (spec D8): a plain lowercase hostname. No
 // scheme, port, path, wildcard or trailing dot, so the proxy's exact-match

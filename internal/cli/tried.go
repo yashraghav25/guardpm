@@ -99,13 +99,18 @@ func resolveProgram(name, wd, path string) (string, bool) {
 	return "", false
 }
 
-// grantHint says what would allow a program the package tried to run.
-func grantHint(k allow.Kind, name string) string {
+// grantHint says what would allow a program the package tried to run, or
+// that nothing would.
+func grantHint(k allow.Kind, name, program string) string {
 	switch k {
 	case allow.OwnFile:
 		return fmt.Sprintf("files in its own folder run only with `guardpm approve %s --exec-own`", name)
 	case allow.BuildTool:
 		return fmt.Sprintf("compilers and build tools run only with `guardpm approve %s --build-tools`", name)
+	case allow.Program:
+		return fmt.Sprintf("if it really needs it, `guardpm approve %s --allow-program %s` grants it", name, program)
+	case allow.Forbidden:
+		return "no grant allows it: network tools, other shells and interpreters, and privileged programs never run in an install script (spec D7)"
 	}
-	return "install scripts may run only node, sh and basic shell tools (spec D7)"
+	return "install scripts may run only node, sh, basic shell tools and the programs granted to them (spec D7)"
 }

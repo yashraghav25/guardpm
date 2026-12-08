@@ -68,9 +68,11 @@ func TestGrantHint(t *testing.T) {
 	for k, want := range map[allow.Kind]string{
 		allow.OwnFile:   "guardpm approve esbuild --exec-own",
 		allow.BuildTool: "guardpm approve esbuild --build-tools",
-		allow.Other:     "only node, sh and basic shell tools",
+		allow.Program:   "guardpm approve esbuild --allow-program whoami",
+		allow.Forbidden: "no grant allows it",
+		allow.Other:     "only node, sh, basic shell tools and the programs granted to them",
 	} {
-		if got := grantHint(k, "esbuild"); !strings.Contains(got, want) {
+		if got := grantHint(k, "esbuild", "whoami"); !strings.Contains(got, want) {
 			t.Errorf("%v: %q", k, got)
 		}
 	}

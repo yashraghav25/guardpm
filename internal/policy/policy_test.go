@@ -95,7 +95,7 @@ func TestValidationErrors(t *testing.T) {
 		{"typo in a permission", entry(`{"netwrok":["github.com"]}`),
 			[]string{`packages.x.permissions.netwrok: unknown field (did you mean "network"?)`}},
 		{"invented permission", entry(`{"sudo":true}`),
-			[]string{"packages.x.permissions.sudo: unknown field (allowed: network, buildTools, env, execOwnFiles)"}},
+			[]string{"packages.x.permissions.sudo: unknown field (allowed: network, buildTools, env, execOwnFiles, programs)"}},
 		{"flag as text", entry(`{"buildTools":"yes"}`), []string{"packages.x.permissions.buildTools: must be true or false"}},
 		{"hosts as one string", entry(`{"network":"github.com"}`), []string{"packages.x.permissions.network: must be a list of hostnames"}},
 		{"hosts null", entry(`{"network":null}`), []string{"packages.x.permissions.network: must be a list of hostnames"}},

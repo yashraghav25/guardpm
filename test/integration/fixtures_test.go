@@ -187,6 +187,7 @@ func TestFixturesWithoutSandbox(t *testing.T) {
 	expect("needs-env", "postinstall", "requireEnv", true)
 	expect("slow-script", "postinstall", "touch", true)
 	expect("runs-own-script", "install", "ownScript", true)
+	expect("needs-program", "postinstall", "touch", true)
 	expect("devnull-redirects", "postinstall", "touch", true)
 	expect("upgrade-target", "postinstall", "writeOwn", true)
 	if _, err := os.Stat(filepath.Join(proj, "node_modules", "optional-fails")); !os.IsNotExist(err) {

@@ -50,6 +50,7 @@ type Permissions struct {
 	BuildTools   bool     // compilers and node-gyp may run (D7)
 	Env          []string // extra environment variables passed through (D9)
 	ExecOwnFiles bool     // files in its own folder may be executed (D7)
+	Programs     []string // system programs beyond the default list, by name (D7, M17c)
 }
 
 // New returns an empty policy.
@@ -77,6 +78,7 @@ type filePermissions struct {
 	Env          []string `json:"env"`
 	ExecOwnFiles bool     `json:"execOwnFiles"`
 	Network      []string `json:"network"`
+	Programs     []string `json:"programs"`
 }
 
 type filePin struct {
@@ -101,6 +103,7 @@ func Marshal(p *Policy) ([]byte, error) {
 				Env:          sortedUnique(e.Permissions.Env),
 				ExecOwnFiles: e.Permissions.ExecOwnFiles,
 				Network:      sortedUnique(e.Permissions.Network),
+				Programs:     sortedUnique(e.Permissions.Programs),
 			},
 		}
 		for _, pin := range pins {

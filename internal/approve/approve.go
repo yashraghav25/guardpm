@@ -8,10 +8,12 @@ package approve
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
 
+	"github.com/yashraghav25/guardpm/internal/allow"
 	"github.com/yashraghav25/guardpm/internal/decide"
 	"github.com/yashraghav25/guardpm/internal/lockfile"
 	"github.com/yashraghav25/guardpm/internal/policy"
@@ -20,9 +22,15 @@ import (
 // Request is one `guardpm approve` command line.
 type Request struct {
 	Name      string
-	Grant     policy.Permissions // --net, --build-tools, --env, --exec-own
+	Grant     policy.Permissions // --net, --build-tools, --env, --exec-own, --allow-program
 	Note      string             // --note; "" keeps the current note
 	NoteGiven bool
+	// CheckProgram looks a granted program up on this machine (the CLI sets
+	// it to allow.CheckProgram): an error refuses the grant, such as a name
+	// that turns out to be the same file as curl, or a setuid program;
+	// notInstalled only warns, since the grant may be for other machines.
+	// nil skips the check (unit tests of everything else).
+	CheckProgram func(name string) (notInstalled bool, err error)
 }
 
 // Result is what approving changes.
@@ -58,6 +66,20 @@ func (r Request) Validate() error {
 	for _, name := range r.Grant.Env {
 		if err := policy.ValidEnvName(name); err != nil {
 			problems = append(problems, "--env "+name+": "+err.Error())
+		}
+	}
+	// Programs (M17c, the review focus): the name rules the policy loader
+	// also applies, then the file the name stands for on this machine.
+	for _, name := range r.Grant.Programs {
+		switch err := policy.ValidProgram(name); {
+		case err != nil:
+			problems = append(problems, "--allow-program "+name+": "+err.Error())
+		case slices.Contains(allow.Default, name):
+			problems = append(problems, "--allow-program "+name+": every install script may already run it")
+		case r.CheckProgram != nil:
+			if _, err := r.CheckProgram(name); err != nil {
+				problems = append(problems, "--allow-program "+name+": "+err.Error())
+			}
 		}
 	}
 	// A note is read by reviewers, in diffs and terminals: no escape
@@ -126,6 +148,14 @@ func Apply(inv lockfile.Inventory, pol *policy.Policy, r Request) (Result, error
 			res.Warnings = append(res.Warnings, fmt.Sprintf(
 				"your package.json allowScripts denies %s, so guardpm skips its scripts whatever this policy says (spec D16)", r.Name))
 			break
+		}
+	}
+	if r.CheckProgram != nil {
+		for _, name := range r.Grant.Programs {
+			if missing, _ := r.CheckProgram(name); missing {
+				res.Warnings = append(res.Warnings, fmt.Sprintf(
+					"%s isn't installed on this machine; the grant takes effect wherever it is", name))
+			}
 		}
 	}
 	// The result must be a policy guardpm would load back.

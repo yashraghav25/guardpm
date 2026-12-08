@@ -1,0 +1,11 @@
+{
+  "name": "needs-program",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "nl /dev/null > /dev/null && node probe.js postinstall touch"
+  },
+  "guardpmFixture": {
+    "kind": "benign",
+    "purpose": "Runs nl (numbers lines), a harmless system program that isn't on the default list (spec D7). Needs `guardpm approve needs-program --allow-program nl` (M17c)."
+  }
+}

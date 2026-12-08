@@ -5,14 +5,17 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 
+	"github.com/yashraghav25/guardpm/internal/allow"
 	"github.com/yashraghav25/guardpm/internal/approve"
 	"github.com/yashraghav25/guardpm/internal/lockfile"
 	"github.com/yashraghav25/guardpm/internal/policy"
 )
 
-const approveUsage = "usage: guardpm approve <name> [--net HOST]... [--build-tools] [--exec-own] [--env NAME]... [--note TEXT]"
+const approveUsage = "usage: guardpm approve <name> [--net HOST]... [--build-tools] [--exec-own] [--env NAME]... [--allow-program NAME]... [--note TEXT]"
 
 // runApprove is `guardpm approve` (spec D5, M16): it grants permissions to a
 // package and pins its installed versions. It runs nothing; the next
@@ -37,6 +40,21 @@ func runApprove(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "guardpm approve: %v\n", err)
 		return ExitEnvUsage
+	}
+	// A granted program is looked up as the sandbox will: in node's folder
+	// and the system folders (M17c).
+	nodeDir := ""
+	if node, err := exec.LookPath("node"); err == nil {
+		if real, err := filepath.EvalSymlinks(node); err == nil {
+			nodeDir = filepath.Dir(real)
+		}
+	}
+	req.CheckProgram = func(name string) (bool, error) {
+		_, err := allow.CheckProgram(allow.OS{}, nodeDir, name)
+		if errors.Is(err, allow.ErrNotInstalled) {
+			return true, nil
+		}
+		return false, err
 	}
 
 	res, err := approve.Apply(inv, pol, req)
@@ -106,6 +124,12 @@ func parseApprove(args []string) (approve.Request, error) {
 				return r, err
 			}
 			r.Grant.Env = append(r.Grant.Env, v)
+		case "--allow-program":
+			v, err := value(&i, flag)
+			if err != nil {
+				return r, err
+			}
+			r.Grant.Programs = append(r.Grant.Programs, v)
 		case "--note":
 			v, err := value(&i, flag)
 			if err != nil {

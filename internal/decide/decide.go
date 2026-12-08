@@ -115,15 +115,18 @@ func union(ds []Decision) policy.Permissions {
 		u.Env = append(u.Env, d.Permissions.Env...)
 		u.BuildTools = u.BuildTools || d.Permissions.BuildTools
 		u.ExecOwnFiles = u.ExecOwnFiles || d.Permissions.ExecOwnFiles
+		u.Programs = append(u.Programs, d.Permissions.Programs...)
 	}
 	u.Network = sortedUnique(u.Network)
 	u.Env = sortedUnique(u.Env)
+	u.Programs = sortedUnique(u.Programs)
 	return u
 }
 
 func clonePermissions(p policy.Permissions) policy.Permissions {
 	p.Network = slices.Clone(p.Network)
 	p.Env = slices.Clone(p.Env)
+	p.Programs = slices.Clone(p.Programs)
 	return p
 }
 
@@ -148,6 +151,9 @@ func FormatPermissions(p policy.Permissions) string {
 	}
 	if p.ExecOwnFiles {
 		parts = append(parts, "execOwnFiles")
+	}
+	if len(p.Programs) > 0 {
+		parts = append(parts, "programs: "+strings.Join(p.Programs, ", "))
 	}
 	if len(parts) == 0 {
 		return "none"

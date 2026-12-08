@@ -415,6 +415,7 @@ func (e Env) plan(decisions decide.Plan, runLog string) *runplan.Plan {
 				BuildTools:   d.Permissions.BuildTools,
 				Env:          d.Permissions.Env,
 				ExecOwnFiles: d.Permissions.ExecOwnFiles,
+				Programs:     d.Permissions.Programs,
 			},
 		})
 	}

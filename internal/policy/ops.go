@@ -71,8 +71,8 @@ func (p *Policy) Prune(installed []Installed) []Installed {
 }
 
 // Grant adds permissions to a package (the only way permissions grow; it is
-// what `guardpm approve` calls). Grants merge: hosts and variables are added
-// to the existing lists, and true flags stay true. It reports whether
+// what `guardpm approve` calls). Grants merge: hosts, variables and programs
+// are added to the existing lists, and true flags stay true. It reports whether
 // anything changed. The caller must also pin the installed versions, since an
 // entry without pins is invalid.
 func (p *Policy) Grant(name string, g Permissions) bool {
@@ -86,6 +86,7 @@ func (p *Policy) Grant(name string, g Permissions) bool {
 	e.Permissions.Env = sortedUnique(append(slices.Clone(e.Permissions.Env), g.Env...))
 	e.Permissions.BuildTools = e.Permissions.BuildTools || g.BuildTools
 	e.Permissions.ExecOwnFiles = e.Permissions.ExecOwnFiles || g.ExecOwnFiles
+	e.Permissions.Programs = sortedUnique(append(slices.Clone(e.Permissions.Programs), g.Programs...))
 	return !ok || !samePermissions(before, e.Permissions)
 }
 
@@ -111,7 +112,7 @@ func Widens(base, next *Policy) []string {
 // within reports whether p grants nothing that limit doesn't.
 func within(p, limit Permissions) bool {
 	return (!p.BuildTools || limit.BuildTools) && (!p.ExecOwnFiles || limit.ExecOwnFiles) &&
-		subset(p.Network, limit.Network) && subset(p.Env, limit.Env)
+		subset(p.Network, limit.Network) && subset(p.Env, limit.Env) && subset(p.Programs, limit.Programs)
 }
 
 func subset(a, b []string) bool {
@@ -126,7 +127,8 @@ func subset(a, b []string) bool {
 func samePermissions(a, b Permissions) bool {
 	return a.BuildTools == b.BuildTools && a.ExecOwnFiles == b.ExecOwnFiles &&
 		slices.Equal(sortedUnique(a.Network), sortedUnique(b.Network)) &&
-		slices.Equal(sortedUnique(a.Env), sortedUnique(b.Env))
+		slices.Equal(sortedUnique(a.Env), sortedUnique(b.Env)) &&
+		slices.Equal(sortedUnique(a.Programs), sortedUnique(b.Programs))
 }
 
 // Clone returns a deep copy, e.g. to compare before and after a run
@@ -139,6 +141,7 @@ func (p *Policy) Clone() *Policy {
 			Permissions: Permissions{
 				Network: slices.Clone(e.Permissions.Network), Env: slices.Clone(e.Permissions.Env),
 				BuildTools: e.Permissions.BuildTools, ExecOwnFiles: e.Permissions.ExecOwnFiles,
+				Programs: slices.Clone(e.Permissions.Programs),
 			},
 			Note: e.Note,
 		}

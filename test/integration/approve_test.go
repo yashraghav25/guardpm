@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yashraghav25/guardpm/internal/policy"
@@ -80,5 +81,50 @@ func TestApproveRefusesWhatIsntInstalled(t *testing.T) {
 	}
 	if harness.Policy(t, proj) != nil {
 		t.Error("a refused approve created the policy file")
+	}
+}
+
+// M17c: on the real machine, approve refuses every kind of program that must
+// never run in an install script, and a hand-edited policy that grants one
+// stops guardpm ci before anything is installed.
+func TestApproveRefusesForbiddenPrograms(t *testing.T) {
+	b, _, _ := newBuilder(t)
+	proj := b.Project(harness.ProjectSpec{Deps: []string{"needs-program"}})
+	if r := b.Npm(proj, "ci", "--ignore-scripts"); r.Code != 0 {
+		t.Fatal(r.Stderr)
+	}
+	for program, want := range map[string]string{
+		"curl":            "curl can't be granted",
+		"bash":            "another shell",
+		"python3.12":      "looks like a shell, interpreter",
+		"nc.openbsd":      "looks like",
+		"gcc":             "grant --build-tools instead",
+		"sudo":            "privileges",
+		"cat":             "every install script may already run it",
+		"/usr/bin/whoami": "is a path",
+	} {
+		r := b.Guardpm(guardpmBin, proj, nil, "approve", "needs-program", "--allow-program", program)
+		if r.Code != 2 || !strings.Contains(r.Stderr, want) {
+			t.Errorf("--allow-program %s: exit %d, stderr %q; want a refusal mentioning %q", program, r.Code, r.Stderr, want)
+		}
+	}
+	if harness.Policy(t, proj) != nil {
+		t.Fatal("a refused approve wrote the policy")
+	}
+
+	// A hand edit can't sneak one in either.
+	if r := b.Guardpm(guardpmBin, proj, nil, "approve", "needs-program", "--allow-program", "nl"); r.Code != 0 {
+		t.Fatalf("approve nl: exit %d\n%s", r.Code, r.Stderr)
+	}
+	pol := filepath.Join(proj, policy.FileName)
+	data, _ := os.ReadFile(pol)
+	edited := strings.Replace(string(data), `"nl"`, `"nl", "curl"`, 1)
+	if edited == string(data) {
+		t.Fatalf("couldn't find the grant to edit:\n%s", data)
+	}
+	os.WriteFile(pol, []byte(edited), 0o644)
+	r := b.Guardpm(guardpmBin, proj, nil, "ci")
+	if r.Code != 2 || !strings.Contains(r.Stderr, "packages.needs-program.permissions.programs[1]: curl can't be granted") {
+		t.Errorf("ci with a hand-edited grant: exit %d, stderr %q", r.Code, r.Stderr)
 	}
 }

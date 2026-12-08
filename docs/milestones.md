@@ -424,16 +424,18 @@ Mutation-checked: 15 mutations, each caught by its test. The narrow default list
 **Review focus:** the Landlock rule set, which is security-critical syscall code.
 **Provisional commit:** `feat(sandbox): restrict executables with Landlock; add buildTools grant`
 
-### M17b — Wider default program list
+### M17b — Wider default program list ✅
+
+**Status:** done 2026-12-08 (commit 6047e78). CI run 48020376165 is green on both runners. In the real sandbox under deny-all, 56 default programs ran and 24–25 never-allowed tools were refused (exit 126). `allow.Never` records each refusal with its reason, for M17c to reuse, and setuid/setgid files are never allowed. The mutation check found that moving a tool from Never to Default in one edit went unnoticed, so the tests now keep their own hard-coded list of dangerous tools.
 
 *Added during M17 (2026-12-08).* D7's default list is short, so real install scripts that use everyday tools (`touch`, `sleep`, `head`…) fail under deny-all. Those tools give a script nothing node can't already do, so the security cost of allowing them is close to zero.
 
 **Blocked by:** M17.
 **Delivers:** common, harmless system tools work under deny-all.
 
-- [ ] Widen D7's default list with harmless tools, at least: `touch`, `sleep`, `head`, `tail`, `printf`, `true`, `false`, `basename`, `dirname`, and similar text and file utilities (`cut`, `tr`, `sort`, `uniq`, `wc`, `readlink`, `realpath`, `mktemp`). `touch` and `printf` move from `buildTools` to the default list.
-- [ ] Never on the list: network tools (`curl`, `wget`, `nc`, `ssh`, …), compilers and other interpreters (`gcc`, `python`, `perl`, shells like `bash`), and anything setuid. Each candidate's inclusion or exclusion is justified in spec D7.
-- [ ] Tests: every tool on the list runs under deny-all; every tool on the excluded list is still refused.
+- [x] Widen D7's default list with harmless tools, at least: `touch`, `sleep`, `head`, `tail`, `printf`, `true`, `false`, `basename`, `dirname`, and similar text and file utilities (`cut`, `tr`, `sort`, `uniq`, `wc`, `readlink`, `realpath`, `mktemp`). `touch` and `printf` move from `buildTools` to the default list.
+- [x] Never on the list: network tools (`curl`, `wget`, `nc`, `ssh`, …), compilers and other interpreters (`gcc`, `python`, `perl`, shells like `bash`), and anything setuid. Each candidate's inclusion or exclusion is justified in spec D7.
+- [x] Tests: every tool on the list runs under deny-all; every tool on the excluded list is still refused.
 
 **Review focus:** that nothing on the list can reach the network, run code that node couldn't, or gain privileges.
 **Provisional commit:** `feat(sandbox): allow harmless system tools under deny-all`

@@ -45,13 +45,14 @@ type Package struct {
 	Permissions Permissions `json:"permissions"`
 }
 
-// Permissions it runs with. Enforced by later milestones (M17 Landlock and
-// buildTools, M19 network, M20 env); until then every package is deny-all.
+// Permissions it runs with. buildTools, execOwnFiles and programs are
+// enforced with Landlock (M17, M17c); network and env from M19 and M20.
 type Permissions struct {
 	Network      []string `json:"network"`
 	BuildTools   bool     `json:"buildTools"`
 	Env          []string `json:"env"`
 	ExecOwnFiles bool     `json:"execOwnFiles"`
+	Programs     []string `json:"programs"`
 }
 
 // Lookup finds the package installed at path (relative to the project).

@@ -15,6 +15,7 @@ type fakeFS struct {
 	links map[string]string
 	files map[string]string
 	dirs  map[string]bool
+	setid map[string]bool
 }
 
 func (f fakeFS) Realpath(p string) (string, error) {
@@ -35,6 +36,7 @@ func (f fakeFS) Realpath(p string) (string, error) {
 }
 func (f fakeFS) IsExecutableFile(p string) bool { _, ok := f.files[p]; return ok }
 func (f fakeFS) IsDir(p string) bool            { return f.dirs[p] }
+func (f fakeFS) IsSetID(p string) bool          { return f.setid[p] }
 func (f fakeFS) Interpreter(p string) (string, error) {
 	return f.files[p], nil
 }
@@ -179,18 +181,99 @@ func TestCovers(t *testing.T) {
 	}
 }
 
-func TestClassify(t *testing.T) {
+// withPrograms adds what the M17c tests need to the fake system: a harmless
+// program off the default list, and forbidden programs under other names.
+func withPrograms() fakeFS {
 	f := ubuntu()
-	for p, want := range map[string]Kind{
-		"/app/node_modules/esbuild/install.sh":     OwnFile,
-		"/usr/bin/x86_64-linux-gnu-gcc-13":         BuildTool,
-		"/usr/libexec/gcc/x86_64-linux-gnu/13/cc1": BuildTool,
-		"/usr/bin/curl":                      Other,
-		"/app/node_modules/other/install.sh": Other,
+	f.files["/usr/bin/whoami"] = loader
+	f.files["/usr/bin/nc.openbsd"] = loader
+	f.links["/usr/bin/nc"] = "/usr/bin/nc.openbsd"
+	f.links["/usr/bin/fetchit"] = "/usr/bin/nc.openbsd" // nc under a harmless-looking name
+	f.links["/usr/bin/mycc"] = "/usr/bin/x86_64-linux-gnu-gcc-13"
+	f.files["/usr/bin/python3.12"] = loader
+	f.links["/usr/bin/python3"] = "/usr/bin/python3.12"
+	f.links["/usr/bin/snake"] = "/usr/bin/python3.12"
+	f.files["/usr/bin/sudo"] = loader
+	f.files["/usr/bin/pingish"] = loader
+	f.setid = map[string]bool{"/usr/bin/sudo": true, "/usr/bin/pingish": true}
+	f.files["/usr/libexec/gcc/x86_64-linux-gnu/13/cc1"] = loader
+	f.links["/usr/bin/cc1"] = "/usr/libexec/gcc/x86_64-linux-gnu/13/cc1"
+	return f
+}
+
+func TestClassify(t *testing.T) {
+	f := withPrograms()
+	for p, want := range map[string]struct {
+		kind Kind
+		name string
+	}{
+		"/app/node_modules/esbuild/install.sh":     {OwnFile, ""},
+		"/usr/bin/x86_64-linux-gnu-gcc-13":         {BuildTool, ""},
+		"/usr/libexec/gcc/x86_64-linux-gnu/13/cc1": {BuildTool, ""},
+		"/usr/bin/whoami":                          {Program, "whoami"},
+		"/usr/bin/curl":                            {Forbidden, ""},
+		"/usr/bin/nc.openbsd":                      {Forbidden, ""},
+		"/usr/bin/python3.12":                      {BuildTool, ""}, // python3: only --build-tools (gyp) allows it
+		"/usr/bin/sudo":                            {Forbidden, ""},
+		"/app/node_modules/other/install.sh":       {Other, ""},
 	} {
-		if got := Classify(f, layout, p); got != want {
-			t.Errorf("Classify(%s) = %v, want %v", p, got, want)
+		if k, name := Classify(f, layout, p); k != want.kind || name != want.name {
+			t.Errorf("Classify(%s) = %v %q, want %v %q", p, k, name, want.kind, want.name)
 		}
+	}
+}
+
+// The M17c review focus at run time: a granted name is judged by the file it
+// stands for, so no alias reaches a forbidden program.
+func TestCheckProgram(t *testing.T) {
+	f := withPrograms()
+	if p, err := CheckProgram(f, layout.NodeDir, "whoami"); err != nil || p != "/usr/bin/whoami" {
+		t.Errorf("whoami: %q, %v", p, err)
+	}
+	for name, want := range map[string]string{
+		"curl":       "can't be granted (network)",
+		"fetchit":    "is nc, which can't be granted",
+		"snake":      "is python3, which can't be granted",
+		"mycc":       "which can't be granted",
+		"cc1":        "is part of the compiler",
+		"sudo":       "can't be granted (privileges)",
+		"pingish":    "setuid or setgid",
+		"/bin/true":  "not a program name",
+		"../bin/cat": "not a program name",
+		"":           "not a program name",
+	} {
+		if _, err := CheckProgram(f, layout.NodeDir, name); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want %q", name, err, want)
+		}
+	}
+	if _, err := CheckProgram(f, layout.NodeDir, "jq"); !errors.Is(err, ErrNotInstalled) {
+		t.Errorf("jq: err = %v, want ErrNotInstalled", err)
+	}
+}
+
+func TestGrantedPrograms(t *testing.T) {
+	f := withPrograms()
+	r, err := For(f, Grants{Programs: []string{"whoami", "jq"}}, layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Covers("/usr/bin/whoami") || !slices.Equal(r.Missing, []string{"jq"}) {
+		t.Errorf("exec %v, missing %v", r.Exec, r.Missing)
+	}
+	if r.Covers("/usr/bin/nc.openbsd") || r.Covers("/usr/bin/curl") {
+		t.Error("a program grant allowed more than the program")
+	}
+	// Fail closed: a grant that turns out to be a forbidden program (say, a
+	// hand-edited plan, or a machine where the name is an alias) stops the
+	// script instead of being skipped.
+	for _, name := range []string{"fetchit", "sudo", "curl"} {
+		if _, err := For(f, Grants{Programs: []string{"whoami", name}}, layout); err == nil {
+			t.Errorf("a grant for %s didn't stop the script", name)
+		}
+	}
+	// Without the grant, whoami isn't allowed.
+	if r, _ := For(f, Grants{}, layout); r.Covers("/usr/bin/whoami") {
+		t.Error("whoami allowed without a grant")
 	}
 }
 

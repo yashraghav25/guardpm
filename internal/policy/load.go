@@ -146,13 +146,14 @@ func (v *validator) policy(data []byte) *Policy {
 
 		var perm map[string]json.RawMessage
 		if fields["permissions"] != nil { // a missing one is already reported
-			perm = v.object(path+".permissions", fields["permissions"], nil, "network", "buildTools", "env", "execOwnFiles")
+			perm = v.object(path+".permissions", fields["permissions"], nil, "network", "buildTools", "env", "execOwnFiles", "programs")
 		}
 		if perm != nil {
 			v.decode(path+".permissions.network", perm["network"], &e.Permissions.Network, "a list of hostnames")
 			v.decode(path+".permissions.buildTools", perm["buildTools"], &e.Permissions.BuildTools, "true or false")
 			v.decode(path+".permissions.env", perm["env"], &e.Permissions.Env, "a list of variable names")
 			v.decode(path+".permissions.execOwnFiles", perm["execOwnFiles"], &e.Permissions.ExecOwnFiles, "true or false")
+			v.decode(path+".permissions.programs", perm["programs"], &e.Permissions.Programs, "a list of program names")
 		}
 		p.Packages[name] = e
 	}
@@ -198,6 +199,11 @@ func (v *validator) check(p *Policy) {
 		for i, name := range e.Permissions.Env {
 			if err := ValidEnvName(name); err != nil {
 				v.addf(fmt.Sprintf("%s.permissions.env[%d]", path, i), "%v", err)
+			}
+		}
+		for i, name := range e.Permissions.Programs {
+			if err := ValidProgram(name); err != nil {
+				v.addf(fmt.Sprintf("%s.permissions.programs[%d]", path, i), "%v", err)
 			}
 		}
 	}

@@ -218,6 +218,7 @@ your machine (host)
 | `packages.<name>.permissions.buildTools` | Boolean: whether compilers and build tools may be executed (D7) |
 | `packages.<name>.permissions.env` | List of extra environment variable names to pass through (D9) |
 | `packages.<name>.permissions.execOwnFiles` | Boolean: whether files inside the package's own folder may be executed (D7). Off by default. |
+| `packages.<name>.permissions.programs` | List of system programs beyond the default list, **by name** (D7, M17c). Empty by default. Shells, interpreters, compilers, network tools and privilege tools are refused when the file is loaded, as they are by `approve`. |
 | `packages.<name>.note` | Optional free text written by the human approver |
 
 Permissions belong to the **package name**, not to a specific version. That's what makes "the new version runs under the old version's permissions" work.
@@ -235,7 +236,7 @@ Permissions belong to the **package name**, not to a specific version. That's wh
 - Pins whose packages are no longer installed are removed automatically. Removal only ever narrows the policy.
 - With `--frozen-policy`, any automatic policy change counts as a failure (exit code 1), and the policy file is left untouched.
 
-**`guardpm approve <name> [--net HOST]… [--build-tools] [--exec-own] [--env NAME]… [--note TEXT]`:**
+**`guardpm approve <name> [--net HOST]… [--build-tools] [--exec-own] [--env NAME]… [--allow-program NAME]… [--note TEXT]`:**
 - Adds the given grants to `<name>` and pins every currently installed `{version, integrity}` of that name.
 - It doesn't run anything. The next `guardpm ci` checks whether the grant is enough.
 - Running it again adds to the existing grants. Removing grants is done by editing the file by hand, which shows up as a reviewable diff.
@@ -318,6 +319,18 @@ The shim starts the inner sandbox. It's a nested bwrap, followed by guardpm's in
   **Missing tools** are simply left out of the list.
 - **`buildTools`:** adds `gcc`/`g++`/`cc`/`c++`, `ld`/`as`, `make`, `python3`, `ar`, `pkg-config`, npm's `node-gyp` launcher script (`<npm>/bin/node-gyp-bin/node-gyp`), and `node-gyp` itself (npm's bundled copy and any copy in `node_modules/.bin`). M1 showed that npm's implicit `node-gyp rebuild` goes through the launcher.
 - **`execOwnFiles` (off by default):** adds execute **only beneath this package's own install folder**, so `"install": "./scripts/install.sh"` or a shipped helper binary can run. Without it those fail with a clear "tried to execute `<file>`" in the report, while `node install.js` and `sh ./script.sh` still work (M2 P3f/P3g). Granting it means the package can also run any binary it shipped or downloaded, so the report flags every package that has **both** `execOwnFiles` and network access: that pair can download and run a program.
+- **`programs` (M17c):** `guardpm approve <name> --allow-program NAME` lets one package run one more system program. The refusals are enforced twice, by name and by file:
+  - **By name, in `approve` and the policy loader:**
+    - only plain names, never paths
+    - nothing in `allow.Never`
+    - no build tools (those come only through `--build-tools`)
+    - no shells, interpreters, compilers or network tools under any version, variant or target. A pattern matches the family, so `python3.12`, `perl5.38`, `x86_64-linux-gnu-gcc-13`, `ld.bfd` and `nc.openbsd` are refused too.
+    - `approve` also refuses names already on the default list.
+  - **By file, in `approve` (on the machine) and at run time:**
+    - The name is resolved like the default list: node's folder and the system folders, the real file, plus its ELF loader.
+    - It's refused if that file is setuid or setgid, the same file as a never-allowed program or a build tool, or part of gcc's own folders. That catches aliases such as a link to `nc` under a harmless name.
+    - At run time a refused grant stops the script (fail closed). A granted program that isn't installed is reported, not fatal.
+  - **Hints:** the report's "tried to execute" hint suggests `--allow-program NAME` for a grantable program, and says plainly when no grant allows it.
 - **Writes:** Landlock also limits filesystem writes to the package's own folder, its private `/tmp`, and **`/dev/null`**, as a second layer behind the bind mounts. Without `/dev/null`, every `> /dev/null` in a script fails (M2 P3e).
 - **As built in M17:**
   - **Where programs are found.** Programs are looked up only in node's folder and `/usr/local/bin`, `/usr/bin`, `/bin`, never on the script's `PATH`, where a package could put a `cat` of its own via `node_modules/.bin`.
@@ -402,7 +415,7 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 |---|---|
 | `guardpm ci [--frozen-policy] [--json FILE] [--script-timeout DUR] [--plan]` | Clean install from the lockfile. `--plan` stops after phase 2 and prints each scripted package with its status and effective permissions. |
 | `guardpm install <pkg…> [same flags]` | Add dependencies with no package code running, then the same pipeline |
-| `guardpm approve <name> [--net HOST]… [--build-tools] [--exec-own] [--env NAME]… [--note TEXT]` | Grant permissions and pin the installed versions |
+| `guardpm approve <name> [--net HOST]… [--build-tools] [--exec-own] [--env NAME]… [--allow-program NAME]… [--note TEXT]` | Grant permissions and pin the installed versions |
 | `guardpm doctor` | Check the environment: OS and kernel, bwrap present and version, unprivileged and nested user namespaces, the AppArmor restriction, Landlock ABI, node and npm versions and paths, **Node headers present for offline native builds (D6)**, not running as root, project not under `/mnt`. Every failed check comes with how to fix it. bwrap prints the same "No permissions to create new namespace" error whether Ubuntu's AppArmor restriction or a seccomp profile that blocks `clone(CLONE_NEWUSER)` caused it (for example inside a Docker container with its default profile; M2 P4c). So `doctor` reports the cause separately: it checks `kernel.apparmor_restrict_unprivileged_userns`, the `Seccomp:` line of `/proc/self/status`, and container markers. |
 | `sudo guardpm setup [--uninstall]` | One-time, privileged: on hosts that restrict unprivileged user namespaces, install (or remove) the AppArmor profile that lets bwrap create them (D18). On any other host, print "not needed" and change nothing. |
 | `guardpm version` | Print the version |

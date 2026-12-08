@@ -51,3 +51,9 @@ func (OS) Interpreter(p string) (string, error) {
 	}
 	return "", nil
 }
+
+// IsSetID: p exists and is setuid or setgid.
+func (OS) IsSetID(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0
+}

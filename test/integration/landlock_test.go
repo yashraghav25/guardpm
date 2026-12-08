@@ -98,6 +98,9 @@ func TestCIGrantsUnlockWhatScriptsNeed(t *testing.T) {
 			[]string{"--build-tools"}, "node_modules/native-addon/build/Release/addon.node"},
 		{"runs-own-script", "runs-own-script/install.sh", "guardpm approve runs-own-script --exec-own",
 			[]string{"--exec-own", "--net", "downloads.guardpm.test"}, "node_modules/runs-own-script/.probe/install.json"},
+		// M17c: a system program off the default list, granted by name.
+		{"needs-program", "bin/nl", "guardpm approve needs-program --allow-program nl",
+			[]string{"--allow-program", "nl"}, "node_modules/needs-program/.probe/postinstall.json"},
 	} {
 		t.Run(tt.fixture, func(t *testing.T) {
 			b, _, _ := newBuilder(t)

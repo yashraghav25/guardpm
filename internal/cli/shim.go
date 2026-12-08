@@ -115,9 +115,15 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 	// (spec D7, M17). __exec applies them with Landlock inside the sandbox.
 	layout := allow.Layout{NodeDir: plan.NodeDir, ProjectDir: plan.ProjectDir, PackageDir: wd}
 	perms := id.Package.Permissions
-	rules, err := allow.For(allow.OS{}, allow.Grants{BuildTools: perms.BuildTools, ExecOwnFiles: perms.ExecOwnFiles}, layout)
+	rules, err := allow.For(allow.OS{}, allow.Grants{
+		BuildTools: perms.BuildTools, ExecOwnFiles: perms.ExecOwnFiles, Programs: perms.Programs,
+	}, layout)
 	if err != nil {
 		return refuseAndRecord("%v", err)
+	}
+	for _, name := range rules.Missing {
+		fmt.Fprintf(stderr, "guardpm: %s@%s is granted the program %s, but it isn't installed on this machine\n",
+			entry.Name, entry.Version, name)
 	}
 	command := []string{sandbox.InsideSelf, "__exec"}
 	for _, p := range rules.Exec {
@@ -162,8 +168,9 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 		// that would allow it (spec D7: "tried to execute <file>").
 		entry.TriedToExecute = triedToExecute(errTail.String(), wd, os.Getenv("PATH"), rules)
 		for _, p := range entry.TriedToExecute {
+			kind, program := allow.Classify(allow.OS{}, layout, p)
 			fmt.Fprintf(stderr, "guardpm: %s@%s tried to execute %s, which its permissions don't allow: %s\n",
-				entry.Name, entry.Version, p, grantHint(allow.Classify(allow.OS{}, layout, p), entry.Name))
+				entry.Name, entry.Version, p, grantHint(kind, entry.Name, program))
 		}
 	}
 	entry.DurationMs, entry.ExitCode, entry.TimedOut = res.Duration.Milliseconds(), code, res.TimedOut

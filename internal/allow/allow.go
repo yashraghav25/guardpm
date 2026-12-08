@@ -10,7 +10,9 @@
 package allow
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -87,6 +89,8 @@ type FS interface {
 	IsExecutableFile(p string) bool
 	// IsDir: p is a directory.
 	IsDir(p string) bool
+	// IsSetID: p exists and is setuid or setgid.
+	IsSetID(p string) bool
 	// Interpreter is an ELF binary's program interpreter (PT_INTERP), ""
 	// for static binaries and non-ELF files (scripts: their #! interpreter
 	// is a program on the list in its own right).
@@ -97,6 +101,7 @@ type FS interface {
 type Grants struct {
 	BuildTools   bool
 	ExecOwnFiles bool
+	Programs     []string // by name (M17c); checked by policy.ValidProgram when the policy was loaded
 }
 
 // Layout is where things are for one script.
@@ -110,6 +115,9 @@ type Layout struct {
 type Rules struct {
 	Exec  []string // real paths of files, or directories (everything beneath)
 	Write []string
+	// Missing are granted programs that aren't installed on this machine:
+	// reported, not fatal (the grant may be for another machine's tools).
+	Missing []string
 }
 
 // For builds the rules for one script.
@@ -137,6 +145,17 @@ func For(fsys FS, g Grants, l Layout) (Rules, error) {
 	}
 	if g.ExecOwnFiles {
 		add(l.PackageDir)
+	}
+	for _, name := range g.Programs {
+		p, err := CheckProgram(fsys, l.NodeDir, name)
+		switch {
+		case errors.Is(err, ErrNotInstalled):
+			r.Missing = append(r.Missing, name)
+		case err != nil:
+			return Rules{}, fmt.Errorf("allow: the grant for %w", err) // fail closed: the script doesn't run
+		default:
+			add(p)
+		}
 	}
 	// Each binary's loader, resolved. (Directories are left out: their
 	// binaries, such as gcc's cc1, use the same system loader as the
@@ -225,6 +244,60 @@ func (r Rules) Covers(p string) bool {
 	return false
 }
 
+// ErrNotInstalled: a granted program isn't on this machine.
+var ErrNotInstalled = errors.New("not installed")
+
+// CheckProgram resolves a granted program's name (M17c) the way the default
+// list is resolved: node's folder and the system folders only, the real file.
+// It refuses the file itself, whatever it's called, when it is setuid or
+// setgid, or the same file as a program that can never be granted or a build
+// tool (nc → nc.openbsd, python3.12 → python3). The name's own rules are
+// policy.ValidProgram's; a path or a never-allowed name is refused here too,
+// in case a plan was built from anything else.
+func CheckProgram(fsys FS, nodeDir, name string) (string, error) {
+	if strings.Contains(name, "/") || name == "" || name == "." || name == ".." {
+		return "", fmt.Errorf("%q: not a program name", name)
+	}
+	if why, ok := Never[name]; ok {
+		return "", fmt.Errorf("%s: can't be granted (%s)", name, why)
+	}
+	for _, dir := range systemDirs(nodeDir) {
+		real, err := fsys.Realpath(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		if fsys.IsSetID(real) {
+			return "", fmt.Errorf("%s: %s is setuid or setgid, so it can't be granted", name, real)
+		}
+		if !fsys.IsExecutableFile(real) {
+			continue
+		}
+		if other := forbiddenAs(fsys, nodeDir, real); other != "" {
+			return "", fmt.Errorf("%s: %s is %s, which can't be granted", name, real, other)
+		}
+		return real, nil
+	}
+	return "", fmt.Errorf("%s: %w in %s", name, ErrNotInstalled, strings.Join(systemDirs(nodeDir), ":"))
+}
+
+// forbiddenAs says which never-allowed program or build tool real is, or "".
+func forbiddenAs(fsys FS, nodeDir, real string) string {
+	names := slices.Sorted(maps.Keys(Never))
+	for _, name := range append(names, BuildTools...) {
+		for _, dir := range systemDirs(nodeDir) {
+			if p, err := fsys.Realpath(filepath.Join(dir, name)); err == nil && p == real {
+				return name
+			}
+		}
+	}
+	for _, d := range compilerDirs {
+		if dir, err := fsys.Realpath(d); err == nil && strings.HasPrefix(real, dir+"/") {
+			return "part of the compiler"
+		}
+	}
+	return ""
+}
+
 // Kind says which grant would allow running p, for the report.
 type Kind int
 
@@ -232,15 +305,27 @@ const (
 	Other     Kind = iota // nothing guardpm offers: only the default programs run
 	OwnFile               // in the package's own folder: --exec-own
 	BuildTool             // a compiler or build tool: --build-tools
+	Program               // a system program: --allow-program <name>
+	Forbidden             // a program no grant allows (allow.Never, or setuid)
 )
 
-// Classify says which grant would allow running p (a real path).
-func Classify(fsys FS, l Layout, p string) Kind {
+// Classify says which grant would allow running p (a real path) and, for a
+// grantable system program, the name to grant it by.
+func Classify(fsys FS, l Layout, p string) (Kind, string) {
 	if p == l.PackageDir || strings.HasPrefix(p, l.PackageDir+"/") {
-		return OwnFile
+		return OwnFile, ""
 	}
 	if (Rules{Exec: buildTools(fsys, l)}).Covers(p) {
-		return BuildTool
+		return BuildTool, ""
 	}
-	return Other
+	if fsys.IsSetID(p) || forbiddenAs(fsys, l.NodeDir, p) != "" {
+		return Forbidden, ""
+	}
+	name := filepath.Base(p)
+	if real, err := CheckProgram(fsys, l.NodeDir, name); err == nil && real == p {
+		return Program, name
+	} else if err != nil && !errors.Is(err, ErrNotInstalled) {
+		return Forbidden, ""
+	}
+	return Other, ""
 }

@@ -11,7 +11,8 @@
         "network": [
           "github.com",
           "objects.githubusercontent.com"
-        ]
+        ],
+        "programs": []
       },
       "pins": [
         {
@@ -25,7 +26,8 @@
         "buildTools": true,
         "env": [],
         "execOwnFiles": false,
-        "network": []
+        "network": [],
+        "programs": []
       },
       "pins": [
         {
@@ -43,7 +45,8 @@
         "buildTools": false,
         "env": [],
         "execOwnFiles": false,
-        "network": []
+        "network": [],
+        "programs": []
       },
       "pins": [
         {

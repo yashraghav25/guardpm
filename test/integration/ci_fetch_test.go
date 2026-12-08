@@ -23,9 +23,10 @@ import (
 // needPermissionsOrFail are the fixtures that don't succeed with deny-all:
 // they need a grant (downloads-binary: network; needs-env: env; the native
 // addons: buildTools; runs-own-script: execOwnFiles, from M17), fail on
-// purpose (optional-fails), or never end (exceeds-timeout).
+// purpose (optional-fails), or never end (exceeds-timeout). needs-program
+// needs --allow-program (M17c).
 var needPermissionsOrFail = []string{"downloads-binary", "needs-env", "exceeds-timeout",
-	"native-addon", "native-addon-with-postinstall", "runs-own-script"}
+	"native-addon", "native-addon-with-postinstall", "runs-own-script", "needs-program"}
 
 func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 	b, srv, _ := newBuilder(t)
