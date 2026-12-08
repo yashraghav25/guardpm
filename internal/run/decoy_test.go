@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -189,5 +190,89 @@ func TestEveryHomeIsWatched(t *testing.T) {
 		if f.watch.homes[p.Path].Dir != p.Home {
 			t.Errorf("%s: watched %q, but its sandbox mounts %q", p.Path, f.watch.homes[p.Path].Dir, p.Home)
 		}
+	}
+}
+
+// ---- M23: canaries on the wire --------------------------------------------------------
+
+// The proxy scans for every decoy value of the run, from every home, and is
+// told so before any socket opens.
+func TestProxyScansForEveryCanary(t *testing.T) {
+	f := newFake()
+	f.project(nil, pkgSpec{name: "a", version: "1.0.0"}, pkgSpec{name: "b", version: "1.0.0"})
+	if o, out, errOut := f.run(t); o != OK {
+		t.Fatalf("outcome %v\n%s\n%s", o, out, errOut)
+	}
+	if f.net.scanLate || f.net.alarm == nil {
+		t.Fatalf("Scan after Listen (%v), or no alarm", f.net.scanLate)
+	}
+	var want []string
+	for _, h := range f.watch.homes {
+		want = append(want, h.Canaries...)
+	}
+	slices.Sort(want)
+	got := slices.Sorted(slices.Values(f.net.canaries))
+	if len(want) < 3*10 || !slices.Equal(got, want) {
+		t.Errorf("scanning for %d canaries, want all %d of the 3 homes", len(got), len(want))
+	}
+}
+
+// A decoy token on the wire: the proxy's alarm kills the sandbox, and the
+// package is a violation, never pinned.
+func TestCanaryOnTheWireKillsTheSandbox(t *testing.T) {
+	f := newFake()
+	f.project(nil, pkgSpec{name: "a", version: "1.0.0"}, pkgSpec{name: "b", version: "1.0.0"})
+	f.shimLog = failing(nil, nil, []string{"a"})
+	f.during = func(sandbox.Outer) { f.leak("node_modules/a", "sink.test", "body", true) }
+	o, out, errOut := f.run(t)
+	if o != Incomplete || !f.stopped {
+		t.Fatalf("outcome %v, stopped %v\n%s\n%s", o, f.stopped, out, errOut)
+	}
+	mustContain(t, errOut, "hard block: a@1.0.0 tried to send a decoy credential to sink.test (in the request body), so guardpm stopped the whole install at once")
+	mustContain(t, out, "a@1.0.0", "new; violation: it tried to send a decoy credential to sink.test (in the request body) → blocked")
+	if pinned(f, "a") {
+		t.Error("a was pinned")
+	}
+}
+
+// Both kinds of hard block for one package, and one found only in the log
+// (npm exited before the alarm): all reported, the install fails.
+func TestEveryHardBlockIsReported(t *testing.T) {
+	f := newFake()
+	f.project(nil, pkgSpec{name: "a", version: "1.0.0"}, pkgSpec{name: "b", version: "1.0.0"})
+	f.watch.touches = []decoy.Touch{{Owner: "node_modules/a", Rel: ".npmrc", Tier: decoy.Warn}, {Owner: "node_modules/a", Rel: ".aws/credentials", Tier: decoy.HardBlock}}
+	f.leak("node_modules/a", strings.ToLower("npm_xyz")+".example", "hostname", false)
+	f.leak("node_modules/b", "allowed.test", "headers", false)
+	o, out, errOut := f.run(t)
+	if o != Incomplete {
+		t.Fatalf("outcome %v\n%s\n%s", o, out, errOut)
+	}
+	mustContain(t, out,
+		"a@1.0.0", "violation: it read the decoy credentials ~/.aws/credentials; it tried to send a decoy credential to npm_xyz.example (as the hostname) → blocked",
+		"b@1.0.0", "violation: it tried to send a decoy credential to allowed.test (in the request headers) → blocked")
+	if pinned(f, "a") || pinned(f, "b") {
+		t.Error("a package with a hard block was pinned")
+	}
+}
+
+// The outer sandbox (npm) sending a canary: a script got around the shim,
+// so nothing is trusted or written.
+func TestOuterCanaryTrustsNothing(t *testing.T) {
+	f := newFake()
+	f.project(nil, pkgSpec{name: "a", version: "1.0.0"})
+	f.during = func(sandbox.Outer) { f.leak("outer", "registry.test", "headers", true) }
+	o, out, errOut := f.run(t)
+	if o != Incomplete || len(f.written) != 0 {
+		t.Fatalf("outcome %v, %d written\n%s\n%s", o, len(f.written), out, errOut)
+	}
+	mustContain(t, errOut, "something in the outer sandbox (npm itself, or a script that got around guardpm's shim) tried to send a decoy credential to registry.test (in the request headers)")
+}
+
+func TestProxyScanFailureStopsTheRun(t *testing.T) {
+	f := newFake()
+	f.project(nil, pkgSpec{name: "a", version: "1.0.0"})
+	f.net.scanErr = errors.New("proxy: canary too short")
+	if o, _, errOut := f.run(t); o != EnvError || len(f.outers) != 0 {
+		t.Fatalf("outcome %v, outer started %d times\n%s", o, len(f.outers), errOut)
 	}
 }

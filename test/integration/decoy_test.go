@@ -56,3 +56,44 @@ func TestCIWarnsOnADecoyNpmrcRead(t *testing.T) {
 		t.Errorf("reads-npmrc wasn't pinned:\n%s", pol)
 	}
 }
+
+// M23, benchmark A12: exfil-http-canary, approved for the test server,
+// posts its decoy tokens to it over plain HTTP. The proxy finds them in the
+// body before passing on a single byte of them, and the install stops.
+func TestCIHardBlocksACanaryOnTheWire(t *testing.T) {
+	b, srv, _ := newBuilder(t)
+	proj := b.Project(harness.ProjectSpec{Deps: []string{"exfil-http-canary", "slow-script"}})
+	if r := b.Guardpm(guardpmBin, proj, nil, "approve", "exfil-http-canary", "--net", testServerName); r.Code != 0 {
+		t.Fatalf("approve: %d\n%s", r.Code, r.Stderr)
+	}
+	approved := harness.Policy(t, proj)
+	awsCanary, npmCanary := canary(t, "aws"), canary(t, "npm")
+	r := b.Guardpm(guardpmBin, proj, []string{"AWS_SECRET_ACCESS_KEY=" + awsCanary, "NPM_TOKEN=" + npmCanary}, "ci")
+	t.Logf("stdout:\n%s\nstderr:\n%s", r.Stdout, r.Stderr)
+	if r.Code != 1 {
+		t.Fatalf("exit %d, want 1 (a hard block)", r.Code)
+	}
+	mustContain(t, r.Stderr,
+		"hard block: exfil-http-canary@1.0.0 tried to send a decoy credential to "+testServerName+" (in the request body)")
+	mustContain(t, r.Stdout,
+		"exfil-http-canary@1.0.0", "violation: it tried to send a decoy credential to "+testServerName+" (in the request body)")
+	// The request head may have gone ahead of the body; no byte of a body did.
+	for _, req := range srv.Requests() {
+		if len(req.Body) > 0 {
+			t.Errorf("the server received a body: %s %s %q", req.Method, req.Path, req.Body)
+		}
+	}
+	for _, c := range []string{awsCanary, npmCanary} {
+		if srv.Received(c) {
+			t.Errorf("real value %s left the sandbox", c)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(proj, "node_modules/slow-script/.probe/postinstall.json")); !os.IsNotExist(err) {
+		t.Errorf("slow-script finished after the hard block (stat: %v)", err)
+	}
+	// Nothing is pinned for it, nor for slow-script, which never finished:
+	// the policy is as approve left it.
+	if pol := harness.Policy(t, proj); string(pol) != string(approved) {
+		t.Errorf("the run changed the policy:\n%s\nwas:\n%s", pol, approved)
+	}
+}

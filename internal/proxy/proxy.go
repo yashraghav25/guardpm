@@ -37,9 +37,13 @@ type Event struct {
 	Method  string // "CONNECT", "GET", ...
 	Host    string // as requested (normalized when it could be)
 	Port    int
-	Allowed bool
+	Allowed bool   // the host is in this socket's allowlist
 	Reason  string // why it was denied, or why the upstream failed
-	Time    time.Time
+	// Canary is where the request carried a decoy value (M23): "hostname",
+	// "request line", "headers" or "body". Such a request is refused,
+	// allowed host or not, and raises the alarm.
+	Canary string
+	Time   time.Time
 }
 
 // Dialer opens a connection to an allowed target; by default the system's
@@ -51,6 +55,9 @@ type Proxy struct {
 	Dial Dialer
 	// HeaderTimeout bounds reading a request (default 30 s).
 	HeaderTimeout time.Duration
+
+	scan  *scanner // the run's canaries (M23); nil: nothing to scan for
+	alarm func()
 
 	mu        sync.Mutex
 	listeners []net.Listener
@@ -66,6 +73,24 @@ func New() *Proxy {
 	return &Proxy{Dial: func(ctx context.Context, t Target) (net.Conn, error) {
 		return d.DialContext(ctx, "tcp", t.String())
 	}}
+}
+
+// Scan makes every request be scanned for the canaries (spec D10, M23): one
+// carrying any of them is refused and logged, and alarm is called (from the
+// connection's goroutine; it may be called more than once). Call it before
+// Listen.
+func (p *Proxy) Scan(canaries []string, alarm func()) error {
+	s, err := newScanner(canaries)
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.listeners) > 0 {
+		return errors.New("proxy: Scan after Listen")
+	}
+	p.scan, p.alarm = s, alarm
+	return nil
 }
 
 // Listen creates a Unix socket at path (owner-only) whose clients may reach
@@ -183,6 +208,17 @@ func (p *Proxy) serve(c net.Conn, id string, allow []string) {
 		t, err = httpTarget(req.URL)
 	}
 	ev := Event{Socket: id, Method: req.Method, Host: t.Host, Port: t.Port}
+	// Canaries first: in any request, well-formed or not, allowed or not.
+	if p.scan != nil {
+		if where := p.scan.head(req, requestedHost(req)); where != "" {
+			if err != nil {
+				ev.Host = requestedHost(req)
+			}
+			ev.Allowed = err == nil && allowed(allow, t.Host)
+			p.refuseCanary(c, ev, where)
+			return
+		}
+	}
 	if err != nil {
 		ev.Host, ev.Reason = requestedHost(req), err.Error()
 		p.log(ev)
@@ -225,14 +261,34 @@ func (p *Proxy) serve(c net.Conn, id string, allow []string) {
 		pipe(c, up)
 		return
 	}
-	forward(req, c, up)
+	if forward(req, c, up, p.scan) {
+		// The body carried a canary: what was sent ahead of it carried none.
+		p.refuseCanary(c, ev, "body")
+	}
+}
+
+// refuseCanary logs and refuses a request that carries a decoy value, and
+// raises the alarm.
+func (p *Proxy) refuseCanary(c net.Conn, ev Event, where string) {
+	ev.Canary = where
+	ev.Reason = "carries a decoy credential (in the " + where + ")"
+	p.log(ev)
+	p.alarm()
+	reply(c, http.StatusForbidden, "guardpm proxy: refused: the request carries a decoy credential (spec D10)")
 }
 
 // forward sends a plain-HTTP request on in origin form, one request per
 // connection, without hop-by-hop or proxy headers, and passes the response
-// back as it comes.
-func forward(req *http.Request, client, up net.Conn) {
+// back as it comes. With a scanner, the body is scanned on the way (M23):
+// it reports true, having sent no canary and no response back, when the
+// body carries one.
+func forward(req *http.Request, client, up net.Conn, scan *scanner) (canary bool) {
 	out := req.Clone(context.Background())
+	var body *scanReader
+	if scan != nil && req.Body != nil && req.Body != http.NoBody {
+		body = scan.body(req.Body)
+		out.Body = body
+	}
 	out.RequestURI = ""
 	out.Close = true
 	for _, h := range []string{"Proxy-Connection", "Proxy-Authorization", "Proxy-Authenticate",
@@ -243,11 +299,16 @@ func forward(req *http.Request, client, up net.Conn) {
 	if _, ok := out.Header["User-Agent"]; !ok {
 		out.Header["User-Agent"] = []string{""} // don't let Write add Go's own
 	}
-	if err := out.Write(up); err != nil {
+	err := out.Write(up)
+	if body != nil && body.hit {
+		return true
+	}
+	if err != nil {
 		reply(client, http.StatusBadGateway, "guardpm proxy: sending the request failed")
-		return
+		return false
 	}
 	io.Copy(client, up)
+	return false
 }
 
 // pipe copies both ways until either side is done, then closes both.

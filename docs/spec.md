@@ -454,6 +454,16 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 - **Optional dependencies:** being optional never softens a violation (D17). The package isn't removed, and the install fails.
 - **Known limit:** another process of the same user (or root) opening a file under guardpm's private run folder during the run would be taken for a read. The folder is 0700 and exists only for the run.
 
+**As built (M23), canaries on the wire:**
+- **What's scanned for:** every canary of the run (all homes' file secrets and tokens), through every socket, the outer one included. An SSH key's canary is its first line, which is in the file verbatim; the whole base64 never is, because it's wrapped. Docker's PAT counts too, since a harvester that decodes `auth` sends it.
+- **The request head:** hostname, request line and headers of every request, allowed or denied, well-formed or not. This scan ignores case, because hostnames arrive lowercased (`AKIA….example` becomes `akia….example`). The request line is also scanned percent-decoded. Go's parser drops the `Host` header of a full-URL request, and that header is never sent on either.
+- **A hit in the head** refuses the request with 403 before any DNS lookup or dial.
+- **The body:** an allowed plain-HTTP request's body is scanned, exactly (tokens are case-sensitive), as it's forwarded. Chunked encoding is decoded first.
+- **Chunk boundaries (M23 review focus):** the last (longest canary − 1) bytes are always held back until more arrive or the body ends. So a canary split across reads is found before any byte of it is passed on, and only the bytes ahead of it can have left. A hit cuts the upstream connection and answers 403.
+- **Denied requests:** a denied request's body is never read, because nothing of it leaves; it's already a violation as a refused host.
+- **A hit** logs the request with where the canary was, and raises the M22 kill switch. The package is a `violation`, with "it tried to send a decoy credential to H (in the request body)". From the outer sandbox, nothing of the run is trusted.
+- **Not caught:** HTTPS content (no TLS interception; benchmark A11), and values that are encoded (base64, compression) or split across requests or hostname labels. These limits are accepted: the decoys are fake, and the real secrets are never reachable.
+
 ### D11. Completeness check
 
 - The shim appends one line per invocation (package path, lifecycle event, action, start, exit code) to the run log, using atomic append-only writes. M1 observed npm running up to 10 scripts at once, in event phases (all `preinstall`, then all `install`, then all `postinstall`), with no ordering by dependency within a phase. guardpm keeps npm's default parallel mode and inherits that ordering unchanged.

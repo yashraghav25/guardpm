@@ -3,6 +3,7 @@ package decoy
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
@@ -171,11 +172,31 @@ func TestCanariesAreUnique(t *testing.T) {
 			}
 			seen[c] = true
 		}
-		// Every secret written to a file is a canary.
-		for _, rel := range []string{".aws/credentials", ".git-credentials", ".npmrc", ".config/gh/hosts.yml"} {
-			c := read(t, h, rel)
-			if !slices.ContainsFunc(h.Canaries, func(v string) bool { return strings.Contains(c, v) }) {
-				t.Errorf("%s holds no canary", rel)
+		// Every credential file holds a canary...
+		var all []string
+		for _, f := range h.Files {
+			c := read(t, h, f.Rel)
+			all = append(all, c)
+			if f.Rel != ".aws/config" && !slices.ContainsFunc(h.Canaries, func(v string) bool { return strings.Contains(c, v) }) {
+				t.Errorf("%s holds no canary", f.Rel)
+			}
+		}
+		// ...and every canary is verbatim in a file or a token, as a script
+		// would send it (M23: a PEM key's whole base64 never is, it's
+		// wrapped; its first line is).
+		for _, v := range h.Env {
+			all = append(all, v)
+		}
+		// (Or in a decoded one: Docker's auth is base64 of user:token, and
+		// a harvester that decodes it sends the token.)
+		for _, c := range h.Canaries {
+			if b, err := base64.StdEncoding.DecodeString(c); err == nil {
+				all = append(all, string(b))
+			}
+		}
+		for _, c := range h.Canaries {
+			if !slices.ContainsFunc(all, func(s string) bool { return strings.Contains(s, c) }) {
+				t.Errorf("canary %.20q… appears in no file or token, so it could never be matched", c)
 			}
 		}
 	}

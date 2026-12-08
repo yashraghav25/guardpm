@@ -138,14 +138,15 @@ func expectedEvents(p lockfile.Package) []string {
 //     that quietly tries a new host needs new permissions, it isn't
 //     re-pinned). Being optional never softens it: such a package isn't
 //     removed, and the install fails;
-//   - Failed if it read a decoy credential (read, from the decoy watcher on
-//     the host, D10): a hard block, even if its script was killed before
-//     the shim could log anything, or exited 0 before the kill;
+//   - Failed if it had a hard block (hard: a decoy credential read, seen by
+//     the watcher, M22, or a decoy value on the wire, seen by the proxy,
+//     M23; D10), even if its script was killed before the shim could log
+//     anything, or exited 0 before the kill;
 //   - Succeeded only if every expected script ran and exited 0;
 //   - NotRun otherwise (npm stopped first, or it was never expected to run).
 //
 // It also returns the optional packages to remove, as npm ci would.
-func outcomes(inv lockfile.Inventory, entries []runlog.Entry, contacted, read map[string][]string) (map[string]decide.Outcome, []lockfile.Package) {
+func outcomes(inv lockfile.Inventory, entries []runlog.Entry, contacted, hard map[string][]string) (map[string]decide.Outcome, []lockfile.Package) {
 	type seen struct {
 		ok             map[string]bool // events that ran and exited 0
 		failed, optOut bool
@@ -179,7 +180,7 @@ func outcomes(inv lockfile.Inventory, entries []runlog.Entry, contacted, read ma
 		}
 		s := byPath[p.Path]
 		switch {
-		case len(contacted[p.Path]) > 0, len(read[p.Path]) > 0:
+		case len(contacted[p.Path]) > 0, len(hard[p.Path]) > 0:
 			out[p.Path] = decide.Failed // a violation, whatever the exit code
 		case s == nil:
 			out[p.Path] = decide.NotRun

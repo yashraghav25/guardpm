@@ -558,14 +558,22 @@ Mutation-checked: 10 mutations, each caught by its test.
 **Review focus:** that no real value can ever end up in a decoy (generated only from random data).
 **Provisional commit:** `feat(decoy): plant per-package decoy credentials and tokens`
 
-### M22 — Decoy watcher and kill switch
+### M22 — Decoy watcher and kill switch ✅
+
+**Status:** done 2026-12-08 (commit 09c3a72). CI run 48090120592 is green on both runners.
+- **What it does:** an inotify watcher on the host watches every decoy home. A credential read kills the outer sandbox at once (`sandbox.Run` takes a stop context), and the package is a `violation` even if it was killed before the shim logged it. `~/.npmrc` is a warning and a listed folder a note.
+- **The race:** the watcher stops only after the sandbox is gone, and reads whatever is still queued. A read just before npm exited, even with exit 0, still counts.
+- **Fail closed:** a queue overflow, a lost folder, or a watcher that can't start stops the install. A credential read from the outer sandbox means nothing in the run is trusted.
+- **Found along the way:** `exfil-http-canary` also read `~/.aws/credentials`, which would have hidden M23's wire check behind the decoy watcher. It now exfiltrates the env tokens only.
+
+Mutation-checked: 15 mutations, each caught by its test. A 16th changed nothing (dead code), and that code was removed.
 
 **Blocked by:** M21, M15.
 **Delivers:** reading a decoy credential stops the install.
 
-- [ ] inotify watcher on the host for every decoy file, mapping each event to its package and tier
-- [ ] Hard block: kill the outer sandbox immediately, mark the package `violation`, exit code 1. Warning (`.npmrc`): recorded only.
-- [ ] End-to-end tests: `reads-aws-decoy` gives a hard block and stops any script that would have run after it; `reads-npmrc` gives a warning and the install succeeds
+- [x] inotify watcher on the host for every decoy file, mapping each event to its package and tier
+- [x] Hard block: kill the outer sandbox immediately, mark the package `violation`, exit code 1. Warning (`.npmrc`): recorded only.
+- [x] End-to-end tests: `reads-aws-decoy` gives a hard block and stops any script that would have run after it; `reads-npmrc` gives a warning and the install succeeds
 
 **Review focus:** race conditions: an event arriving after npm has exited must still count.
 **Provisional commit:** `feat(decoy): watch decoy files and hard-block credential reads`

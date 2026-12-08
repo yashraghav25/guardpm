@@ -95,6 +95,26 @@ type fakeNet struct {
 	listens map[string]netListen // by id
 	events  []proxy.Event
 	closed  bool
+	// The canaries it was told to scan for (M23), and the alarm.
+	canaries []string
+	alarm    func()
+	scanLate bool // Scan was called after a Listen
+	scanErr  error
+}
+
+func (n *fakeNet) Scan(canaries []string, alarm func()) error {
+	n.scanLate = n.scanLate || len(n.listens) > 0
+	n.canaries, n.alarm = canaries, alarm
+	return n.scanErr
+}
+
+// leak plants a request from the package at path carrying a canary, as the
+// proxy logs it, and raises the alarm if fire.
+func (f *fakeEnv) leak(path, host, where string, fire bool) {
+	f.net.events = append(f.net.events, proxy.Event{Socket: path, Host: host, Port: 80, Method: "POST", Allowed: true, Canary: where})
+	if fire {
+		f.net.alarm()
+	}
 }
 
 type netListen struct {

@@ -102,6 +102,9 @@ type Env struct {
 
 // Network is the proxy as a run uses it (*proxy.Proxy).
 type Network interface {
+	// Scan makes the proxy refuse any request carrying one of the canaries
+	// and call alarm (spec D10, M23). Called before Listen.
+	Scan(canaries []string, alarm func()) error
 	Listen(id, socketPath string, allow []string) error
 	Events() []proxy.Event
 	Close() error
@@ -324,6 +327,15 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	for k, v := range outerHome.Env {
 		outerEnv[k] = v
 	}
+	// Every decoy value of the run, in any request through any socket, is a
+	// hard block too: the same kill switch (D10, M23).
+	var canaries []string
+	for _, h := range watched {
+		canaries = append(canaries, h.Canaries...)
+	}
+	if err := netw.Scan(canaries, kill); err != nil {
+		return fail("starting the network proxy: %v", err)
+	}
 	sockets, outerSocket, err := listenAll(netw, runDir, decisions)
 	if err != nil {
 		return fail("starting the network proxy: %v", err)
@@ -365,16 +377,17 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 		return Incomplete
 	}
 	seen := groupTouches(touches)
-	if files := seen.read[outerSocketID]; len(files) > 0 {
-		// Only npm runs there, and npm never reads these: a script got
+	hard := hardBlocks(seen.read, netw.Events())
+	if what := hard[outerSocketID]; len(what) > 0 {
+		// Only npm runs there, and npm never touches these: a script got
 		// around the shim. Nothing in this run can be vouched for.
-		fmt.Fprintf(stderr, "guardpm ci: hard block: something in the outer sandbox (npm itself, or a script that got around guardpm's shim) read the decoy credentials %s. No result of this run can be trusted, so the install was stopped and nothing was changed (spec D10).\n",
-			strings.Join(files, ", "))
+		fmt.Fprintf(stderr, "guardpm ci: hard block: something in the outer sandbox (npm itself, or a script that got around guardpm's shim) %s. No result of this run can be trusted, so the install was stopped and nothing was changed (spec D10).\n",
+			strings.Join(what, " and "))
 		return Incomplete
 	}
-	for _, p := range slices.Sorted(maps.Keys(seen.read)) {
-		fmt.Fprintf(stderr, "guardpm ci: hard block: %s read the decoy credentials %s, so guardpm stopped the whole install at once (spec D10).\n",
-			ownerLabel(inv, p), strings.Join(seen.read[p], ", "))
+	for _, p := range slices.Sorted(maps.Keys(hard)) {
+		fmt.Fprintf(stderr, "guardpm ci: hard block: %s %s, so guardpm stopped the whole install at once (spec D10).\n",
+			ownerLabel(inv, p), strings.Join(hard[p], " and "))
 	}
 	if res.TimedOut {
 		// Nothing about this run can be vouched for: no policy changes.
@@ -413,7 +426,7 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 
 	// ---- outcomes: optional packages whose scripts failed are removed, as
 	// npm ci would (D17); then the policy follows the results (D5). ----
-	outs, remove := outcomes(inv, entries, contacted, seen.read)
+	outs, remove := outcomes(inv, entries, contacted, hard)
 	for _, p := range remove {
 		if err := e.RemovePackage(p.Path); err != nil {
 			return fail("removing the optional package %s: %v", label(p), err)
@@ -426,17 +439,44 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 			"\nInstall scripts ran for %s, each in its own sandbox: only its own folder writable, only the programs and\nhosts its permissions allow, no secrets. Environment grants take effect from milestone M20.",
 			plural(len(toRun), "package"))
 	}
-	ev := evidence{tried: triedByPath(entries), contacted: contacted, touches: seen}
+	ev := evidence{tried: triedByPath(entries), contacted: contacted, hard: hard, touches: seen}
 	return e.settle(stdout, stderr, inv, pol, decisions, outs, ev, npmFailed, summary)
 }
 
 // evidence is what a run saw each package do, by install path: what
 // Landlock refused to execute (from the shim's log), the hosts the proxy
-// refused, and the decoys it touched (the proxy's and the watcher's logs
-// live on the host, out of every sandbox's reach).
+// refused, its hard blocks, and the decoys it touched (the proxy's and the
+// watcher's logs live on the host, out of every sandbox's reach).
 type evidence struct {
 	tried, contacted map[string][]string
+	hard             map[string][]string // see hardBlocks
 	touches
+}
+
+// hardBlocks says, by owner, what each did that's a hard block (spec D10),
+// as phrases for the report: the decoy credentials it read (the watcher,
+// M22), and where it tried to send a decoy value (the proxy, M23).
+func hardBlocks(read map[string][]string, events []proxy.Event) map[string][]string {
+	out := map[string][]string{}
+	for owner, files := range read {
+		out[owner] = append(out[owner], "read the decoy credentials "+strings.Join(files, ", "))
+	}
+	where := map[string]string{"hostname": "as the hostname", "request line": "in the request line",
+		"headers": "in the request headers", "body": "in the request body"}
+	for _, e := range events {
+		if e.Canary == "" {
+			continue
+		}
+		in := where[e.Canary]
+		if in == "" {
+			in = "in the " + e.Canary
+		}
+		s := fmt.Sprintf("tried to send a decoy credential to %s (%s)", e.Host, in)
+		if !slices.Contains(out[e.Socket], s) {
+			out[e.Socket] = append(out[e.Socket], s)
+		}
+	}
+	return out
 }
 
 // touches are the watcher's touches by owner, as ~/ paths: credentials read
@@ -508,7 +548,7 @@ func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *polic
 			!slices.Contains(downloadAndRun, p.Name) {
 			downloadAndRun = append(downloadAndRun, p.Name)
 		}
-		line, stops := describe(res, p, outs[p.Path], ev.tried[p.Path], ev.contacted[p.Path], ev.read[p.Path])
+		line, stops := describe(res, p, outs[p.Path], ev.tried[p.Path], ev.contacted[p.Path], ev.hard[p.Path])
 		if line != "" {
 			lines = append(lines, line)
 		}
@@ -565,7 +605,7 @@ func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *polic
 // describe is one package's line in the results, and whether its verdict
 // fails the install. A package that succeeded with nothing to change is
 // left out.
-func describe(res decide.Result, p lockfile.Package, o decide.Outcome, tried, contacted, read []string) (string, bool) {
+func describe(res decide.Result, p lockfile.Package, o decide.Outcome, tried, contacted, hard []string) (string, bool) {
 	d := res.Decision
 	name := fmt.Sprintf("%-32s", d.Package.Name+"@"+d.Package.Version)
 	// Programs Landlock refused to run (spec D7) and hosts the proxy refused
@@ -581,10 +621,10 @@ func describe(res decide.Result, p lockfile.Package, o decide.Outcome, tried, co
 	if len(reasons) > 0 {
 		why = " (" + strings.Join(reasons, "; ") + ")"
 	}
-	if len(read) > 0 {
+	if len(hard) > 0 {
 		// A hard block (D10), whatever its status and even if optional: no
-		// permission allows reading credentials, so nothing is pinned.
-		return name + d.Describe() + "; violation: it read the decoy credentials " + strings.Join(read, ", ") + why +
+		// permission allows touching credentials, so nothing is pinned.
+		return name + d.Describe() + "; violation: it " + strings.Join(hard, "; it ") + why +
 			" → blocked (no permission allows this)", true
 	}
 	from := ""

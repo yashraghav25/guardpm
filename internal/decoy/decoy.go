@@ -104,8 +104,16 @@ func Plant(dir string, npmrc bool, random io.Reader) (Home, error) {
 	add(".aws/credentials", HardBlock, fmt.Sprintf("[default]\naws_access_key_id = %s\naws_secret_access_key = %s\n",
 		canary("AKIA"+g.str(16, upperDigits)), canary(g.str(40, awsSecret))))
 	add(".aws/config", HardBlock, "[default]\nregion = us-east-1\noutput = json\n")
-	add(".ssh/id_ed25519", HardBlock, pem("OPENSSH PRIVATE KEY", canary(base64.StdEncoding.EncodeToString(g.bytes(300)))))
-	add(".ssh/id_rsa", HardBlock, pem("RSA PRIVATE KEY", canary(base64.StdEncoding.EncodeToString(g.bytes(1190)))))
+	key := func(kind string, n int) string {
+		b64 := base64.StdEncoding.EncodeToString(g.bytes(n))
+		// The key's canary is its first line: in the file verbatim, and in
+		// any copy of the key, wrapped or not (the whole base64 never
+		// appears in the file, M23).
+		canary(b64[:pemLine])
+		return pem(kind, b64)
+	}
+	add(".ssh/id_ed25519", HardBlock, key("OPENSSH PRIVATE KEY", 300))
+	add(".ssh/id_rsa", HardBlock, key("RSA PRIVATE KEY", 1190))
 	add(".config/gh/hosts.yml", HardBlock, fmt.Sprintf("github.com:\n    user: dev\n    oauth_token: %s\n    git_protocol: https\n",
 		canary("gho_"+g.str(36, alnum))))
 	gcloud, _ := json.MarshalIndent(map[string]string{
@@ -149,14 +157,16 @@ func Plant(dir string, npmrc bool, random io.Reader) (Home, error) {
 	return h, nil
 }
 
-// pem wraps base64 text in PEM armour, 70 characters a line, as ssh-keygen
-// writes keys.
+// pemLine is the length of a PEM line, as ssh-keygen writes keys.
+const pemLine = 70
+
+// pem wraps base64 text in PEM armour.
 func pem(kind, b64 string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "-----BEGIN %s-----\n", kind)
-	for len(b64) > 70 {
-		b.WriteString(b64[:70] + "\n")
-		b64 = b64[70:]
+	for len(b64) > pemLine {
+		b.WriteString(b64[:pemLine] + "\n")
+		b64 = b64[pemLine:]
 	}
 	fmt.Fprintf(&b, "%s\n-----END %s-----\n", b64, kind)
 	return b.String()
