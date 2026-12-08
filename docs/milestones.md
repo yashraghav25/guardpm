@@ -692,15 +692,26 @@ Mutation-checked: 14 mutations, each caught by its test.
 **Review focus:** signal handling paths.
 **Provisional commit:** `fix: harden parallel scripts, interrupts and run cleanup`
 
-### M28 — README, CI guide and known limitations
+### M28 — README, CI guide and known limitations ✅
+
+**Status:** done 2026-12-08 (commit bd1f77e). CI run 48156709547 is green on both runners.
+- **What it delivers:** the [README](../README.md) covers:
+  - what guardpm protects and what it doesn't;
+  - requirements, install from source, and a quick start built from a real run;
+  - the approve workflow and every grant, and the policy file reference;
+  - commands, flags and exit codes;
+  - a GitHub Actions example with `--frozen-policy` and `sudo guardpm setup`;
+  - the Ubuntu 23.10+ section, troubleshooting for every `doctor` check, and 16 known limitations.
+- **Checked:** the examples come from the real binary. The workflow's YAML parses, and its build steps work from a fresh clone at a pinned commit.
+- **Found along the way:** `go install …@<commit>` doesn't work until `main` holds the Go module (Go also checks the module's latest version), so the README installs from source. The limitations state plainly that an update staying within its old grants is re-pinned automatically, and that `--frozen-policy` is what makes that need a reviewed commit.
 
 **Blocked by:** M27.
 **Delivers:** the MVP is usable by someone other than us.
 
-- [ ] README: what guardpm protects and doesn't (the spec's Further Notes limitations, stated plainly), install, quick start, `approve` workflow, policy file reference
-- [ ] A GitHub Actions usage example with `--frozen-policy`, including the `sudo guardpm setup` step after installing bubblewrap (D18)
-- [ ] An "Ubuntu 24.04 and newer" section: why `guardpm setup` is needed, exactly what the profile grants, the trade-off, how to `--uninstall`, and why turning the restriction off with `sysctl` isn't recommended
-- [ ] Troubleshooting from `doctor` failures
+- [x] README: what guardpm protects and doesn't (the spec's Further Notes limitations, stated plainly), install, quick start, `approve` workflow, policy file reference
+- [x] A GitHub Actions usage example with `--frozen-policy`, including the `sudo guardpm setup` step after installing bubblewrap (D18)
+- [x] An "Ubuntu 24.04 and newer" section: why `guardpm setup` is needed, exactly what the profile grants, the trade-off, how to `--uninstall`, and why turning the restriction off with `sysctl` isn't recommended
+- [x] Troubleshooting from `doctor` failures
 
 **Review focus:** the limitations section. It must not oversell.
 **Provisional commit:** `docs: add README, CI usage guide and known limitations`
