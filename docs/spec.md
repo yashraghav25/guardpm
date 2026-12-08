@@ -291,6 +291,31 @@ The shim starts the inner sandbox. It's a nested bwrap, followed by guardpm's in
 **Which programs it can run** is enforced with **Landlock**'s execute right, applied by `__exec` before it hands over to the script. M2 confirmed this works inside a nested bwrap.
 - **Rules use resolved real paths.** Landlock rules attach to the actual file, not the name used to reach it, so guardpm resolves every allowlisted program at run time (e.g. `/bin/sh` → `/usr/bin/dash`).
 - **Default:** `node`, `sh`, a fixed list of basic shell utilities (`cat`, `cp`, `mv`, `rm`, `mkdir`, `ln`, `chmod`, `ls`, `echo`, `test`, `sed`, `grep`, `tar`, `gzip`, `uname`, `env`, `which`), and **always the ELF loader** (`/lib64/ld-linux-x86-64.so.2`, resolved). Without the loader no dynamically linked program, including `node`, can start (M2 finding P3b).
+- **Widened in M17b.** Real install scripts use more everyday tools, and each of these can only do what the script could already do with `node`. These were added:
+  - **Files and paths:** `touch`, `basename`, `dirname`, `readlink`, `realpath`, `mktemp`, `stat`, `find`, `pwd`
+  - **Text:** `head`, `tail`, `cut`, `tr`, `sort`, `uniq`, `wc`, `tee`, `printf`, `expr`, `seq`
+  - **Control flow:** `true`, `false`, `sleep`, `xargs`, `[`
+  - **Verifying and unpacking downloads:** `sha256sum`, `sha512sum`, `sha1sum`, `md5sum`, `gunzip`, `zcat`, `xz`, `unxz`, `bzip2`, `unzip`
+  - **Machine facts:** `date`, `id`, `nproc`
+
+  **The test for inclusion:**
+  - no network access
+  - doesn't interpret another language
+  - not setuid or setgid
+  - any program it starts is itself on the list, since Landlock still applies. `find -exec`, `xargs` and `env` can run only listed programs, and `gunzip`/`zcat` are `sh` scripts around `gzip`.
+
+  **Never allowed, by any grant** (`allow.Never`):
+  - network tools (`curl`, `wget`, `nc`, `socat`, `ssh`, `scp`, `rsync`, `ftp`, `telnet`)
+  - `git` (network, and it runs hooks)
+  - other shells (`bash`, which can open connections through `/dev/tcp`, plus `zsh`, `ksh`, `fish`, `csh`)
+  - other interpreters (`python` and `python3`, the latter only through `--build-tools` for gyp; `perl`, `ruby`, `php`, `lua`)
+  - `awk`, because Ubuntu's `awk` is `gawk`, which can connect through `/inet`
+  - `busybox`
+  - privilege tools (`sudo`, `su`, `doas`, `pkexec`, `newgrp`)
+  - package managers (`npm`, `npx`, `yarn`, `pnpm`)
+
+  **Any setuid or setgid file is skipped**, whatever its name or grant.
+  **Missing tools** are simply left out of the list.
 - **`buildTools`:** adds `gcc`/`g++`/`cc`/`c++`, `ld`/`as`, `make`, `python3`, `ar`, `pkg-config`, npm's `node-gyp` launcher script (`<npm>/bin/node-gyp-bin/node-gyp`), and `node-gyp` itself (npm's bundled copy and any copy in `node_modules/.bin`). M1 showed that npm's implicit `node-gyp rebuild` goes through the launcher.
 - **`execOwnFiles` (off by default):** adds execute **only beneath this package's own install folder**, so `"install": "./scripts/install.sh"` or a shipped helper binary can run. Without it those fail with a clear "tried to execute `<file>`" in the report, while `node install.js` and `sh ./script.sh` still work (M2 P3f/P3g). Granting it means the package can also run any binary it shipped or downloaded, so the report flags every package that has **both** `execOwnFiles` and network access: that pair can download and run a program.
 - **Writes:** Landlock also limits filesystem writes to the package's own folder, its private `/tmp`, and **`/dev/null`**, as a second layer behind the bind mounts. Without `/dev/null`, every `> /dev/null` in a script fails (M2 P3e).
@@ -298,7 +323,7 @@ The shim starts the inner sandbox. It's a nested bwrap, followed by guardpm's in
   - **Where programs are found.** Programs are looked up only in node's folder and `/usr/local/bin`, `/usr/bin`, `/bin`, never on the script's `PATH`, where a package could put a `cat` of its own via `node_modules/.bin`.
   - **Loaders.** Each binary's loader is read from the binary itself (ELF `PT_INTERP`) and resolved, so the rule names the real file (for example `/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2`).
   - **`buildTools` additions.** The list also needs:
-    - `touch` and `printf`, which node-gyp's generated Makefiles run
+    - `touch` and `printf`, which node-gyp's generated Makefiles run (on the default list since M17b)
     - gcc's own helper folders (`/usr/libexec/gcc`, `/usr/lib/gcc`, for `cc1`, `cc1plus` and `collect2`)
     - npm's `node-gyp-bin` folder and its `node-gyp/bin` folder
   - **Renames.** Write rules need Landlock ABI 2 (Linux 5.19+). Under ABI 1, restricting writes would refuse every rename between folders, so only program rules apply and `doctor` warns. Even under ABI 2, a missing REFER right would make `fs.renameSync` between folders fail with EXDEV, although `mv` falls back to copying.

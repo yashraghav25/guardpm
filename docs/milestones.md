@@ -33,6 +33,8 @@ Companion to [spec.md](spec.md). Benchmarks come after M28 and are in [benchmark
 | M15 | Outcomes: auto-pin, re-pin, prune, `--frozen-policy` | M14 | Policy |
 | M16 | `guardpm approve` | M15 | Policy |
 | M17 | Landlock program restrictions and `buildTools` | M16 | Permissions |
+| M17b | Wider default program list (harmless system tools) | M17 | Permissions |
+| M17c | Per-package program grants (`approve --allow-program`) | M17b | Permissions |
 | M18 | Filtering proxy (standalone) | M4 | Network |
 | M19 | Network wired into the sandboxes; `--net` grants | M16, M18 | Permissions |
 | M20 | Environment variable grants | M16 | Permissions |
@@ -398,20 +400,65 @@ Mutation checks found two weak merge tests, which were fixed. Every mutation is 
 
 ## Permissions (M17–M20)
 
-### M17 — Landlock program restrictions and `buildTools`
+### M17 — Landlock program restrictions and `buildTools` ✅
+
+**Status:** done 2026-12-08 (commit 1a62282). CI run 48016814412 is green, and Landlock really enforces on both runners (ABI 8 on 24.04, ABI 4 on 22.04 with bubblewrap 0.6.1).
+- **Native builds:** addons build with `--build-tools` on both runners, including 22.04, where gcc's helpers live in `/usr/lib/gcc`.
+- **Found along the way:**
+  - node-gyp's Makefiles also need `touch` and `printf`
+  - a missing REFER right is invisible to `mv`, which falls back to copying, but breaks node's `renameSync`
+  - shells word a refused write like a refused exec, so "tried to execute" skips those lines
+
+Mutation-checked: 15 mutations, each caught by its test. The narrow default list led to two new milestones, M17b and M17c.
 
 **Blocked by:** M16.
 **Delivers:** scripts can only run allowed programs (D7). `--build-tools` makes native addons work.
 
-- [ ] `__exec` applies Landlock execute and write rules before running the script. A failed Landlock setup **fails closed**.
-- [ ] Default program list and `buildTools` list from D7, resolved to **real paths** at run time, **always including the ELF loader** (M2 T1). `buildTools` includes npm's `node-gyp-bin` launcher and `node-gyp` itself.
-- [ ] Write rules: own package folder, private `/tmp`, and **`/dev/null`** (M2 T2)
-- [ ] `execOwnFiles` grants execute beneath the package's own folder only. The report warns when a package has both `execOwnFiles` and network access (D7).
-- [ ] End-to-end tests: `execs-curl` fails; `native-addon` fails under deny-all and passes after `approve --build-tools`; a fixture whose `install` is `./install.sh` fails with "tried to execute" and passes after `approve --exec-own`; `> /dev/null` works in every script
-- [ ] Reuse the M2 spike's Landlock code (`spike/sandbox-probes/landlock.go`) as the reference, rewritten as product code with tests
+- [x] `__exec` applies Landlock execute and write rules before running the script. A failed Landlock setup **fails closed**.
+- [x] Default program list and `buildTools` list from D7, resolved to **real paths** at run time, **always including the ELF loader** (M2 T1). `buildTools` includes npm's `node-gyp-bin` launcher and `node-gyp` itself.
+- [x] Write rules: own package folder, private `/tmp`, and **`/dev/null`** (M2 T2)
+- [x] `execOwnFiles` grants execute beneath the package's own folder only. The report warns when a package has both `execOwnFiles` and network access (D7).
+- [x] End-to-end tests: `execs-curl` fails; `native-addon` fails under deny-all and passes after `approve --build-tools`; a fixture whose `install` is `./install.sh` fails with "tried to execute" and passes after `approve --exec-own`; `> /dev/null` works in every script
+- [x] Reuse the M2 spike's Landlock code (`spike/sandbox-probes/landlock.go`) as the reference, rewritten as product code with tests
 
 **Review focus:** the Landlock rule set, which is security-critical syscall code.
 **Provisional commit:** `feat(sandbox): restrict executables with Landlock; add buildTools grant`
+
+### M17b — Wider default program list
+
+*Added during M17 (2026-12-08).* D7's default list is short, so real install scripts that use everyday tools (`touch`, `sleep`, `head`…) fail under deny-all. Those tools give a script nothing node can't already do, so the security cost of allowing them is close to zero.
+
+**Blocked by:** M17.
+**Delivers:** common, harmless system tools work under deny-all.
+
+- [ ] Widen D7's default list with harmless tools, at least: `touch`, `sleep`, `head`, `tail`, `printf`, `true`, `false`, `basename`, `dirname`, and similar text and file utilities (`cut`, `tr`, `sort`, `uniq`, `wc`, `readlink`, `realpath`, `mktemp`). `touch` and `printf` move from `buildTools` to the default list.
+- [ ] Never on the list: network tools (`curl`, `wget`, `nc`, `ssh`, …), compilers and other interpreters (`gcc`, `python`, `perl`, shells like `bash`), and anything setuid. Each candidate's inclusion or exclusion is justified in spec D7.
+- [ ] Tests: every tool on the list runs under deny-all; every tool on the excluded list is still refused.
+
+**Review focus:** that nothing on the list can reach the network, run code that node couldn't, or gain privileges.
+**Provisional commit:** `feat(sandbox): allow harmless system tools under deny-all`
+
+### M17c — Per-package program grants (`--allow-program`)
+
+*Added during M17 (2026-12-08), at the user's request.* For the rare script that needs a system tool beyond the default list, a package can be granted it by name, recorded in the policy and reviewed like any other grant.
+
+**Blocked by:** M17b.
+**Delivers:** `guardpm approve foo --allow-program NAME` lets that one package run that one program.
+
+- [ ] Policy: a new `permissions.programs` list of program **names** (no paths), written canonically like the other permissions. An automatic change can't add one, and `policy.Widens` covers it.
+- [ ] `approve <name> --allow-program NAME` (repeatable). Refused with a reason:
+  - a path or anything that isn't a plain name
+  - network tools (`curl`, `wget`, `nc`, `ssh`, `scp`, `rsync`, …)
+  - shells and interpreters other than `sh` and `node` (`bash`, `zsh`, `python*`, `perl`, `ruby`, …)
+  - compilers and build tools: those come only through `--build-tools`
+  - privilege tools (`sudo`, `su`, `doas`, `pkexec`)
+  - names already on the default list
+- [ ] At run time the names resolve like the default list (node's folder and the system folders only, real paths, plus each binary's ELF loader). A name that resolves to a setuid or setgid file is refused, and the script doesn't run. A name that isn't installed is reported, not fatal.
+- [ ] The report's "tried to execute" hint suggests `--allow-program NAME` for a program that could be granted, and says plainly when one can't be.
+- [ ] Tests: a fixture whose script runs a tool outside the default list fails, and passes after `approve --allow-program`. Every refused category is refused by `approve`, and a hand-edited policy naming a refused program is rejected when guardpm loads it.
+
+**Review focus:** the refusal list and its enforcement at both ends (`approve` and the policy loader). A program name must never become a way to run a network tool, another interpreter or anything privileged.
+**Provisional commit:** `feat(approve): grant individual programs per package`
 
 ### M18 — Filtering proxy
 

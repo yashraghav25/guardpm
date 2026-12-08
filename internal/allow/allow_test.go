@@ -2,6 +2,7 @@ package allow
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -189,6 +190,80 @@ func TestClassify(t *testing.T) {
 	} {
 		if got := Classify(f, layout, p); got != want {
 			t.Errorf("Classify(%s) = %v, want %v", p, got, want)
+		}
+	}
+}
+
+// M17b: the default list and the never list must never meet, and build
+// tools stay a separate grant.
+func TestListsDontOverlap(t *testing.T) {
+	seen := map[string]bool{}
+	for _, name := range Default {
+		if seen[name] {
+			t.Errorf("%s is listed twice", name)
+		}
+		seen[name] = true
+		if why, ok := Never[name]; ok {
+			t.Errorf("%s is on the default list but must never run (%s)", name, why)
+		}
+		if slices.Contains(BuildTools, name) {
+			t.Errorf("%s is both a default program and a build tool", name)
+		}
+	}
+	for _, name := range BuildTools {
+		if why, ok := Never[name]; ok && name != "python3" {
+			t.Errorf("build tool %s is on the never list (%s)", name, why)
+		}
+	}
+	for name, why := range Never {
+		if why == "" {
+			t.Errorf("%s has no reason", name)
+		}
+	}
+}
+
+// A setuid or setgid file is never an executable as far as the allowlist
+// is concerned, whatever its name.
+func TestSetIDFilesAreNeverAllowed(t *testing.T) {
+	dir := t.TempDir()
+	for name, mode := range map[string]os.FileMode{
+		"plain": 0o755, "setuid": 0o755 | os.ModeSetuid, "setgid": 0o755 | os.ModeSetgid, "noexec": 0o644,
+	} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := (OS{}).IsExecutableFile(p), name == "plain"; got != want {
+			t.Errorf("%s (%v): IsExecutableFile = %v, want %v", name, mode, got, want)
+		}
+	}
+	// The real thing, where it's installed.
+	for _, p := range []string{"/usr/bin/sudo", "/usr/bin/su", "/usr/bin/passwd"} {
+		if fi, err := os.Stat(p); err == nil && fi.Mode()&os.ModeSetuid != 0 && (OS{}).IsExecutableFile(p) {
+			t.Errorf("%s is setuid but counts as allowable", p)
+		}
+	}
+}
+
+// mustNeverRun is kept here, apart from allow.Never, on purpose: a single
+// edit to allow.go that adds a tool to Default and drops it from Never must
+// still fail a test (found by the M17b mutation check).
+var mustNeverRun = []string{
+	"curl", "wget", "nc", "ncat", "socat", "ssh", "scp", "rsync", "git",
+	"bash", "zsh", "python", "python3", "perl", "ruby", "awk", "gawk", "busybox",
+	"sudo", "su", "doas", "pkexec", "npm", "npx",
+}
+
+func TestDangerousToolsStayOff(t *testing.T) {
+	for _, name := range mustNeverRun {
+		if slices.Contains(Default, name) {
+			t.Errorf("%s is on the default list", name)
+		}
+		if _, ok := Never[name]; !ok {
+			t.Errorf("%s is missing from allow.Never", name)
 		}
 	}
 }

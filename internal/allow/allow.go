@@ -16,10 +16,44 @@ import (
 	"strings"
 )
 
-// Default programs every script may run (spec D7).
+// Default programs every script may run (spec D7). Each one can only do
+// what a script could already do with node, which is always allowed: read
+// and write files the sandbox lets it, compute, and run other programs on
+// this same list. None reaches the network, interprets another language, or
+// is setuid. Programs that aren't installed are simply left out.
 var Default = []string{
+	// The original D7 list.
 	"node", "sh", "cat", "cp", "mv", "rm", "mkdir", "ln", "chmod", "ls",
 	"echo", "test", "sed", "grep", "tar", "gzip", "uname", "env", "which",
+	// Added in M17b: everyday tools that install scripts use.
+	// Files and paths:
+	"touch", "basename", "dirname", "readlink", "realpath", "mktemp", "stat", "find", "pwd",
+	// Text:
+	"head", "tail", "cut", "tr", "sort", "uniq", "wc", "tee", "printf", "expr", "seq",
+	// Control flow (xargs and find run only programs on this same list):
+	"true", "false", "sleep", "xargs", "[",
+	// Verifying and unpacking downloads (gunzip and zcat are sh scripts
+	// around gzip):
+	"sha256sum", "sha512sum", "sha1sum", "md5sum", "gunzip", "zcat", "xz", "unxz", "bzip2", "unzip",
+	// Facts about the machine:
+	"date", "id", "nproc",
+}
+
+// Never are programs no grant should ever let an install script run, with
+// why (spec D7). The default list is checked against this in tests, and the
+// per-package program grant (M17c) refuses them.
+var Never = map[string]string{
+	"curl": "network", "wget": "network", "nc": "network", "ncat": "network", "netcat": "network",
+	"socat": "network", "ssh": "network", "scp": "network", "sftp": "network", "rsync": "network",
+	"ftp": "network", "telnet": "network", "git": "network, and it runs hooks",
+	"bash": "another shell (bash can open network connections through /dev/tcp)",
+	"zsh":  "another shell", "ksh": "another shell", "fish": "another shell", "csh": "another shell", "tcsh": "another shell",
+	"python": "another interpreter", "python3": "another interpreter (only through --build-tools, for gyp)",
+	"perl": "another interpreter", "ruby": "another interpreter", "php": "another interpreter", "lua": "another interpreter",
+	"awk": "another interpreter (gawk can open network connections through /inet)", "gawk": "another interpreter with network access (/inet)",
+	"mawk": "another interpreter", "busybox": "contains every tool, network ones included",
+	"sudo": "privileges", "su": "privileges", "doas": "privileges", "pkexec": "privileges", "newgrp": "privileges",
+	"npm": "installs packages", "npx": "downloads and runs packages", "yarn": "installs packages", "pnpm": "installs packages",
 }
 
 // required programs: without them no script can run at all, so failing to
@@ -27,10 +61,10 @@ var Default = []string{
 var required = []string{"node", "sh"}
 
 // BuildTools are what `--build-tools` adds (spec D7): compilers, the
-// assembler and linker, make, python3 (for gyp), ar and pkg-config, plus
-// touch, which node-gyp's generated Makefiles run (found in M17).
+// assembler and linker, make, python3 (for gyp), ar and pkg-config. (make
+// also runs touch and printf, which are on the default list since M17b.)
 var BuildTools = []string{
-	"gcc", "g++", "cc", "c++", "ld", "as", "make", "python3", "ar", "pkg-config", "touch", "printf",
+	"gcc", "g++", "cc", "c++", "ld", "as", "make", "python3", "ar", "pkg-config",
 }
 
 // compilerDirs hold the programs gcc runs itself (cc1, cc1plus, collect2,
@@ -48,7 +82,8 @@ func systemDirs(nodeDir string) []string {
 type FS interface {
 	// Realpath resolves every symlink; an error if p doesn't exist.
 	Realpath(p string) (string, error)
-	// IsExecutableFile: p is a regular file with an execute bit.
+	// IsExecutableFile: p is a regular file with an execute bit, neither
+	// setuid nor setgid.
 	IsExecutableFile(p string) bool
 	// IsDir: p is a directory.
 	IsDir(p string) bool

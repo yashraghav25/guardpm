@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,7 +22,7 @@ import (
 const landlockScript = `
 cat /dev/null && echo cat=ran
 node -e 0 && echo node=ran
-if /usr/bin/id >/dev/null 2>&1; then echo id=ran; else echo id=denied; fi
+if /usr/bin/whoami >/dev/null 2>&1; then echo other=ran; else echo other=denied; fi
 cp /usr/bin/cat ./mycat
 if ./mycat /dev/null 2>/dev/null; then echo dropped=ran; else echo dropped=denied; fi
 printf '#!/bin/sh\necho own-script-ran\n' > own.sh 2>/dev/null || echo '#!/bin/sh' > own.sh
@@ -63,7 +64,7 @@ func checkKV(t *testing.T, kv, want map[string]string) {
 func TestLandlockDenyAll(t *testing.T) {
 	checkKV(t, landlockRun(t, allow.Grants{}), map[string]string{
 		"cat": "ran", "node": "ran", // on the default list
-		"id":      "denied",                          // a system program that isn't
+		"other":   "denied",                          // a system program that isn't (whoami)
 		"dropped": "denied",                          // a copy of an allowed program is another file
 		"own":     "denied",                          // its own files don't run without --exec-own...
 		"shown":   "ran",                             // ...but `sh ./script` does (M2 P3f)
@@ -76,7 +77,7 @@ func TestLandlockDenyAll(t *testing.T) {
 
 func TestLandlockExecOwnFiles(t *testing.T) {
 	checkKV(t, landlockRun(t, allow.Grants{ExecOwnFiles: true}), map[string]string{
-		"id":      "denied", // still nothing else on the system
+		"other":   "denied", // still nothing else on the system
 		"dropped": "ran",    // anything in its own folder, a dropped binary included: hence the D7 warning
 		"own":     "ran",
 	})
@@ -132,4 +133,76 @@ func TestCIGrantsUnlockWhatScriptsNeed(t *testing.T) {
 			}
 		})
 	}
+}
+
+// M17b: under deny-all, every program on the default list starts (exit 126
+// is the shell's "found but not allowed to run"), and every tool that must
+// never run is refused.
+func TestDefaultProgramsRunAndNeverProgramsDont(t *testing.T) {
+	e := newInnerEnv(t, "writes-own-dir")
+	rules := e.rules("writes-own-dir", allow.Grants{})
+
+	var script strings.Builder
+	var listed []string
+	for _, p := range rules.Exec {
+		if strings.Contains(filepath.Base(p), "ld-linux") || (allow.OS{}).IsDir(p) {
+			continue // the loader, which isn't a program of its own
+		}
+		listed = append(listed, p)
+		fmt.Fprintf(&script, "%q </dev/null >/dev/null 2>&1; echo \"ran %s=$?\"\n", p, p)
+	}
+	// allow.Never, plus a list kept here on purpose: one edit that moves a
+	// tool from Never to Default must still fail this test.
+	names := []string{"curl", "wget", "nc", "ssh", "git", "bash", "python3", "perl", "gawk", "sudo", "su"}
+	for name := range allow.Never {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	var never []string
+	for _, name := range names {
+		for _, dir := range []string{"/usr/local/bin", "/usr/bin", "/bin"} {
+			if p, err := filepath.EvalSymlinks(filepath.Join(dir, name)); err == nil {
+				if slices.Contains(never, p) {
+					break // awk and gawk, say, are one file
+				}
+				never = append(never, p)
+				fmt.Fprintf(&script, "%q </dev/null >/dev/null 2>&1; echo \"never %s=$?\"\n", p, p)
+				break
+			}
+		}
+	}
+	script.WriteString("exit 0\n")
+	r, out, stderr := e.runWith("writes-own-dir", script.String(), 60*time.Second, rules)
+	if r.ExitCode != 0 {
+		t.Fatalf("exit %d\nstderr: %s", r.ExitCode, stderr)
+	}
+	codes := map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		if _, rest, ok := strings.Cut(line, " "); ok {
+			if k, v, ok := strings.Cut(rest, "="); ok {
+				codes[k] = v
+			}
+		}
+	}
+	for _, p := range listed {
+		if codes[p] == "126" || codes[p] == "" {
+			t.Errorf("%s is on the default list but couldn't run (exit %q)", p, codes[p])
+		}
+	}
+	for _, p := range never {
+		if codes[p] != "126" {
+			t.Errorf("%s must never run, but exited %q", p, codes[p])
+		}
+	}
+	// The tools M17b added are really there on these Ubuntu images.
+	for _, name := range []string{"touch", "sleep", "head", "tail", "printf", "basename", "sha256sum"} {
+		if !slices.ContainsFunc(listed, func(p string) bool { return filepath.Base(p) == name }) {
+			t.Errorf("%s isn't on the resolved list: %v", name, listed)
+		}
+	}
+	if len(never) < 5 {
+		t.Errorf("only %d never-allowed tools found to check: %v", len(never), never)
+	}
+	t.Logf("%d default programs ran; %d never-allowed tools were refused", len(listed), len(never))
 }
