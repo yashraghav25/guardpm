@@ -149,6 +149,32 @@ func (b *Builder) Pack(dir string) string {
 	return tarball
 }
 
+// Generate packs a package made on the spot, name@1.0.0 with these scripts
+// and the probe, for tests that need many alike (the M27 stress test).
+// Projects take it by name, like a fixture.
+func (b *Builder) Generate(name string, scripts map[string]string) string {
+	b.t.Helper()
+	stage := filepath.Join(b.work, "generated", name)
+	if err := os.MkdirAll(stage, 0o755); err != nil {
+		b.t.Fatal(err)
+	}
+	manifest, err := json.MarshalIndent(map[string]any{"name": name, "version": "1.0.0", "scripts": scripts}, "", "  ")
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stage, "package.json"), manifest, 0o644); err != nil {
+		b.t.Fatal(err)
+	}
+	b.addProbe(stage)
+	if r := b.Npm(stage, "pack", "--ignore-scripts", "--silent", "--pack-destination", b.tarballs); r.Code != 0 {
+		b.t.Fatalf("harness: npm pack %s: exit %d\n%s", name, r.Code, r.Stderr)
+	}
+	tarball := filepath.Join(b.tarballs, name+"-1.0.0.tgz")
+	b.catalog[name] = Fixture{Dir: name, Name: name, Version: "1.0.0", Kind: "generated", Scripts: scripts}
+	b.packed[name] = tarball
+	return tarball
+}
+
 func (b *Builder) fixtureForTarball(nameVersion string) string {
 	for _, f := range b.catalog {
 		if f.Name+"-"+f.Version == nameVersion {

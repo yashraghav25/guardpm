@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"io"
 	"io/fs"
 	"slices"
@@ -71,7 +72,7 @@ func TestInstallCallsNpmWithSpecsOnly(t *testing.T) {
 			}
 		}
 		e.Doctor = func() doctor.Report { return doctor.Report{} }
-		e.Npm = func(args, _ []string, _, _ io.Writer) (int, error) {
+		e.Npm = func(_ context.Context, args, _ []string, _, _ io.Writer) (int, error) {
 			calls = append(calls, args)
 			return 1, nil // stop here
 		}

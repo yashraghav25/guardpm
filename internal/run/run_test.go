@@ -45,6 +45,9 @@ type fakeEnv struct {
 	calls         []npmCall // host npm calls: the fetch, then root scripts
 	environ       []string
 	tempDir       string
+	// duringNpm runs in every npm call, before the fake does its part; it
+	// can stand in for npm being killed (M27), returning stopped.
+	duringNpm func(stop context.Context, args []string) (code int, stopped bool)
 	// rootExit fails the root-script npm call (M24) with this args[1]
 	// ("install", "prepare", "--call" for node-gyp, …).
 	rootExit map[string]int
@@ -58,11 +61,12 @@ type fakeEnv struct {
 	// shim would (M14).
 	shimLog func([]runlog.Entry) []runlog.Entry
 
-	frozen   bool             // --frozen-policy
-	install  []string         // guardpm install's specs (M26)
-	jsonFile string           // --json (M25)
-	written  []*policy.Policy // policies saved
-	removed  []string         // packages removed (D17)
+	frozen    bool             // --frozen-policy
+	install   []string         // guardpm install's specs (M26)
+	interrupt context.Context  // Env.Interrupt (M27)
+	jsonFile  string           // --json (M25)
+	written   []*policy.Policy // policies saved
+	removed   []string         // packages removed (D17)
 
 	net fakeNet // the proxy (M19)
 
@@ -227,8 +231,13 @@ func (f *fakeEnv) env() Env {
 			return nil, fs.ErrNotExist
 		},
 		Doctor: func() doctor.Report { return f.report },
-		Npm: func(args, env []string, stdout, stderr io.Writer) (int, error) {
+		Npm: func(stop context.Context, args, env []string, stdout, stderr io.Writer) (int, error) {
 			f.calls = append(f.calls, npmCall{args: args, env: env})
+			if f.duringNpm != nil {
+				if code, stopped := f.duringNpm(stop, args); stopped {
+					return code, nil
+				}
+			}
 			if args[0] == "run-script" || args[0] == "exec" { // the project's own scripts (M24)
 				io.WriteString(stdout, "ran "+strings.Join(args, " ")+"\n")
 				return f.rootExit[args[1]], nil
@@ -249,6 +258,7 @@ func (f *fakeEnv) env() Env {
 		FrozenPolicy: f.frozen,
 		JSONFile:     f.jsonFile,
 		Install:      f.install,
+		Interrupt:    f.interrupt,
 		Version:      "test",
 		WritePolicy: func(p *policy.Policy) error {
 			f.written = append(f.written, p.Clone())

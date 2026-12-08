@@ -649,14 +649,22 @@ Mutation-checked: 18 mutations, each caught by its test.
 **Review focus:** readability. Would *you* know what to do after reading it?
 **Provisional commit:** `feat(report): human summary and versioned JSON report`
 
-### M26 — `guardpm install <pkg>`
+### M26 — `guardpm install <pkg>` ✅
+
+**Status:** done 2026-12-08 (commit aa73d79). CI run 48148088677 is green on both runners.
+- **What it does:** `npm install --ignore-scripts -- <specs>`, with ignore-scripts also forced in the environment, then the same pipeline and report as `ci`.
+- **Only package specs reach npm.** Any argument that looks like an option and isn't guardpm's own is refused before npm runs. The specs sit after `--`, so npm never reads one as an option.
+- **Specs outside D14** (git, GitHub shorthand, URLs, local folders, `link:`) are refused before npm changes anything. A transitive addition that's refused afterwards comes with how to take it out again.
+- **Checked on npm 11:** `--ignore-scripts` also stops a transitive git dependency's `prepare`, and an option after `--` is read as a package name.
+
+Mutation-checked: 11 mutations, each caught by its test.
 
 **Blocked by:** M25.
 **Delivers:** adding dependencies safely.
 
-- [ ] `npm install <pkg…> --ignore-scripts`, then the same pipeline from phase 2
-- [ ] Same flags as `ci`
-- [ ] End-to-end test: adding a scripted fixture leads to "needs approval" or an auto-pin as appropriate
+- [x] `npm install <pkg…> --ignore-scripts`, then the same pipeline from phase 2
+- [x] Same flags as `ci`
+- [x] End-to-end test: adding a scripted fixture leads to "needs approval" or an auto-pin as appropriate
 
 **Review focus:** that npm's arguments can't be used to re-enable scripts (e.g. a user passing `--foreground-scripts`). Pass-through is limited to package specs only.
 **Provisional commit:** `feat(install): add dependencies with sandboxed scripts`

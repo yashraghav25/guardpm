@@ -20,9 +20,10 @@ const SchemaVersion = 1
 type Result string
 
 const (
-	OK      Result = "ok"      // exit 0
-	Blocked Result = "blocked" // exit 1: something needs attention
-	Error   Result = "error"   // exit 2: guardpm couldn't do its job
+	OK          Result = "ok"          // exit 0
+	Blocked     Result = "blocked"     // exit 1: something needs attention
+	Interrupted Result = "interrupted" // exit 128+signal: stopped by Ctrl-C or SIGTERM (M27)
+	Error       Result = "error"       // exit 2: guardpm couldn't do its job
 )
 
 // Report is everything a run tells its user.

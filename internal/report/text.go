@@ -200,6 +200,8 @@ func render(b *strings.Builder, r *Report) {
 
 func headline(r *Report) string {
 	switch {
+	case r.Result == Interrupted:
+		return fmt.Sprintf("INTERRUPTED (exit %d). Everything guardpm started was stopped, and nothing was pinned.", r.ExitCode)
 	case r.Stopped != nil:
 		return fmt.Sprintf("STOPPED (exit %d). Nothing about this run can be vouched for, so nothing was pinned.", r.ExitCode)
 	case r.Result == OK && len(r.Packages) == 0:

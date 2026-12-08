@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/yashraghav25/guardpm/internal/decoy"
@@ -162,16 +163,24 @@ func runOuter(stop context.Context, o sandbox.Outer, stdout, stderr io.Writer) (
 }
 
 // npmRunner runs npm in dir, streaming its output.
-func npmRunner(dir string) func(args, env []string, stdout, stderr io.Writer) (int, error) {
-	return func(args, env []string, stdout, stderr io.Writer) (int, error) {
+//
+// npm runs in its own process group, and when stop ends (an interrupt, M27)
+// the whole group is killed: npm, and whatever it started (the project's
+// own scripts, in phase 5), not npm alone, which would leave them running.
+// A terminal's Ctrl-C reaches guardpm, which stops them.
+func npmRunner(dir string) func(stop context.Context, args, env []string, stdout, stderr io.Writer) (int, error) {
+	return func(stop context.Context, args, env []string, stdout, stderr io.Writer) (int, error) {
 		npm, err := exec.LookPath("npm")
 		if err != nil {
 			return 0, errNoNpm
 		}
-		cmd := exec.Command(npm, args...)
+		cmd := exec.CommandContext(stop, npm, args...)
 		cmd.Dir, cmd.Env = dir, env
 		cmd.Stdin = nil // never prompt
 		cmd.Stdout, cmd.Stderr = stdout, stderr
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		cmd.WaitDelay = 2 * time.Second
 		err = cmd.Run()
 		var exitErr *exec.ExitError
 		switch {

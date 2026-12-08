@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -58,7 +59,7 @@ func TestCIPlanExitCodes(t *testing.T) {
 			newRunEnv = func(dir string) pipeline.Env {
 				e := pipeline.System(dir)
 				e.Doctor = func() doctor.Report { return doctor.Report{} }
-				e.Npm = func(_, _ []string, _, _ io.Writer) (int, error) { return npmExit, nil }
+				e.Npm = func(_ context.Context, _, _ []string, _, _ io.Writer) (int, error) { return npmExit, nil }
 				return e
 			}
 			if code, _, stderr := run("ci"); code != wantCode {
@@ -104,7 +105,7 @@ func TestCIFrozenPolicy(t *testing.T) {
 			newRunEnv = func(dir string) pipeline.Env {
 				e := pipeline.System(dir)
 				e.Doctor = func() doctor.Report { return doctor.Report{} }
-				e.Npm = func(_, _ []string, _, _ io.Writer) (int, error) { return 0, nil }
+				e.Npm = func(_ context.Context, _, _ []string, _, _ io.Writer) (int, error) { return 0, nil }
 				return e
 			}
 			code, stdout, stderr := run(tt.args...)

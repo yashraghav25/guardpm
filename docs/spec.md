@@ -546,8 +546,17 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 | 1 | Blocked: violation, needs approval, routing mismatch, or a policy change under `--frozen-policy` |
 | 2 | Environment or usage error: unsupported setup, no or old lockfile, out-of-scope dependency, running as root |
 | 3 | Internal error |
+| 130, 143 | Interrupted by Ctrl-C (SIGINT) or SIGTERM: 128 + the signal, as shells report it (M27) |
 
-### D13. Fallback design if nesting fails: the broker
+**Interrupts and clean-up, as built in M27:**
+- **First signal: stop and clean up.** guardpm catches the first Ctrl-C or SIGTERM instead of dying at once, which would leave its run folder behind. It stops whatever runs:
+  - the outer sandbox, killed like the M22 kill switch, which takes every script with it;
+  - npm on the host (phase 1, or your own scripts in phase 5). npm runs in its own process group, and the whole group is killed, so the processes your own scripts started go too, not only npm.
+  - It then removes its run folder, writes nothing (no pins, no policy change), prints the report ("INTERRUPTED"; `result: "interrupted"` in the JSON), and exits 128 + the signal.
+- **Ctrl-C and SIGTERM alike.** A terminal's Ctrl-C reaches the whole foreground process group; SIGTERM from a CI runner or systemd reaches only guardpm. Either way guardpm does the stopping.
+- **A second signal** quits at once, and the run folder may stay behind.
+- **The run folder:** if it can't be created (the folder is missing, not writable, read-only), or a write to it fails because the disk is full, guardpm stops with exit 2 and says which, and what to do: free space, or point `TMPDIR` at another folder.
+- **Under load:** 20 packages' scripts at once (more than npm runs in parallel) keep each package's log entries, socket, decoys and output its own. A stress test checks every package's verdict, attribution and warnings. Fallback design if nesting fails: the broker
 
 If spike M3 shows that bwrap can't run nested on GitHub's `ubuntu-24.04` runner without sudo, the shim doesn't start inner sandboxes itself:
 - It asks the **guardpm broker** on the host to start them, over a Unix socket.

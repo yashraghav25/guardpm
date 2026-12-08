@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/yashraghav25/guardpm/internal/decide"
@@ -43,10 +44,47 @@ const DefaultScriptTimeout = 10 * time.Minute
 type Outcome int
 
 const (
-	OK         Outcome = iota // everything that should run has run (exit 0)
-	Incomplete                // installed, but install scripts didn't run (exit 1)
-	EnvError                  // a machine, project or npm problem (exit 2)
+	OK          Outcome = iota // everything that should run has run (exit 0)
+	Incomplete                 // installed, but install scripts didn't run (exit 1)
+	EnvError                   // a machine, project or npm problem (exit 2)
+	Interrupted                // stopped by a signal (exit 128+signal, like a shell; M27)
 )
+
+// Interruption is why a run was interrupted: the cause of Env.Interrupt.
+type Interruption struct{ Signal os.Signal }
+
+func (i Interruption) Error() string { return "interrupted by " + signalName(i.Signal) }
+
+// ExitCode is a shell's for the signal: 130 for SIGINT, 143 for SIGTERM.
+func (i Interruption) ExitCode() int {
+	if s, ok := i.Signal.(syscall.Signal); ok {
+		return 128 + int(s)
+	}
+	return 130
+}
+
+func signalName(s os.Signal) string {
+	switch s {
+	case syscall.SIGINT:
+		return "SIGINT (Ctrl-C)"
+	case syscall.SIGTERM:
+		return "SIGTERM"
+	}
+	return fmt.Sprint(s)
+}
+
+// ExitCode is the process exit code for o (spec D12); interrupt is the run's
+// Env.Interrupt.
+func ExitCode(o Outcome, interrupt context.Context) int {
+	if o == Interrupted {
+		var i Interruption
+		if interrupt != nil && errors.As(context.Cause(interrupt), &i) {
+			return i.ExitCode()
+		}
+		return 130
+	}
+	return int(o)
+}
 
 // Env is everything a run touches, so the orchestration can be tested
 // without npm, bwrap or a real project.
@@ -60,8 +98,14 @@ type Env struct {
 	Doctor func() doctor.Report
 	// Npm runs npm in the project folder with exactly these arguments and
 	// environment, streaming its output, and returns its exit code. An error
-	// means npm couldn't be started at all.
-	Npm func(args, env []string, stdout, stderr io.Writer) (int, error)
+	// means npm couldn't be started at all. When stop ends, it kills npm and
+	// everything npm started (M27).
+	Npm func(stop context.Context, args, env []string, stdout, stderr io.Writer) (int, error)
+	// Interrupt ends when the user interrupts the run (Ctrl-C, SIGTERM),
+	// with an Interruption as its cause: guardpm stops everything it
+	// started, removes its run folder, writes nothing, and exits 128+signal
+	// (spec D12, M27). nil: never.
+	Interrupt context.Context
 	// Environ is the environment npm inherits (the user's npm config and
 	// registry credentials are needed to fetch; spec D3 phase 1).
 	Environ []string
@@ -108,6 +152,14 @@ type Env struct {
 	// package specs (CheckSpec has accepted them) with `npm install
 	// --ignore-scripts`, instead of `npm ci --ignore-scripts` (spec D3, M26).
 	Install []string
+}
+
+// interrupt is Env.Interrupt, or a context that never ends.
+func (e Env) interrupt() context.Context {
+	if e.Interrupt == nil {
+		return context.Background()
+	}
+	return e.Interrupt
 }
 
 // command is the guardpm command this run is.
@@ -241,7 +293,8 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	var inv lockfile.Inventory
 	o := e.ci(stdout, stderr, &inv, rep)
 	o = e.root(stdout, stderr, inv, o, rep)
-	rep.Result, rep.ExitCode = map[Outcome]report.Result{OK: report.OK, Incomplete: report.Blocked, EnvError: report.Error}[o], int(o)
+	rep.Result = map[Outcome]report.Result{OK: report.OK, Incomplete: report.Blocked, EnvError: report.Error, Interrupted: report.Interrupted}[o]
+	rep.ExitCode = ExitCode(o, e.Interrupt)
 	if o != EnvError {
 		// (An environment error has said all there is to say.)
 		report.Text(stdout, rep)
@@ -266,6 +319,13 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *repor
 		rep.Error = fmt.Sprintf(format, a...)
 		fmt.Fprintf(stderr, "%s%s\n", prefix, rep.Error)
 		return EnvError
+	}
+	// An interrupt (M27) stops whatever runs, and the run with it: nothing
+	// is written, and the deferred clean-up below removes the run folder.
+	intr := e.interrupt()
+	interrupted := func(advice string) Outcome {
+		rep.Stopped = &report.Stop{Reason: context.Cause(intr).Error() + ".", Advice: advice}
+		return Interrupted
 	}
 
 	// ---- phase 0: preflight. Nothing has been changed yet. ----
@@ -299,8 +359,10 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *repor
 	} else {
 		say("fetching packages with `npm %s` (no package code runs)", strings.Join(args, " "))
 	}
-	code, err := e.Npm(args, env, stdout, stderr)
+	code, err := e.Npm(intr, args, env, stdout, stderr)
 	switch {
+	case intr.Err() != nil:
+		return interrupted("npm was stopped while it fetched, so node_modules may be incomplete; no package code ran. Run `guardpm " + e.command() + "` again.")
 	case err != nil:
 		return fail("couldn't run npm: %v", err)
 	case code != 0:
@@ -339,12 +401,15 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *repor
 	// package's own inner sandbox, as the plan says. ----
 	runDir, err := prepareRunDir(e.TempDir)
 	if err != nil {
-		return fail("preparing the run folder: %v", err)
+		return fail("%s", runFolderProblem(e.TempDir, err))
 	}
 	defer os.RemoveAll(runDir)
+	// From here on, a failure to write in the run folder (a full disk, M27)
+	// says so plainly.
+	failIn := func(what string, err error) Outcome { return fail("%s: %s", what, runFolderProblem(e.TempDir, err)) }
 	logFile, err := runlog.Create(runDir)
 	if err != nil {
-		return fail("creating the run log: %v", err)
+		return failIn("creating the run log", err)
 	}
 	// Decoy homes and tokens (D10): what a credential harvester finds.
 	random := e.Random
@@ -353,11 +418,12 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *repor
 	}
 	outerHome, homes, err := plantHomes(runDir, decisions, random)
 	if err != nil {
-		return fail("planting the decoy credentials: %v", err)
+		return failIn("planting the decoy credentials", err)
 	}
 	// The kill switch (D10, M22): opening a decoy credential, in any
 	// sandbox, stops the outer sandbox at once, and every script with it.
-	stop, kill := context.WithCancel(context.Background())
+	// So does an interrupt (M27).
+	stop, kill := context.WithCancel(intr)
 	defer kill()
 	watched := map[string]decoy.Home{outerSocketID: outerHome}
 	for p, h := range homes {
@@ -411,7 +477,7 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *repor
 	thePlan.OutputDir = filepath.Join(runDir, "output")
 	planFile, err := runplan.Write(runDir, thePlan)
 	if err != nil {
-		return fail("writing the run plan: %v", err)
+		return failIn("writing the run plan", err)
 	}
 	outer := sandbox.Outer{
 		ProjectDir:  e.ProjectDir,
@@ -437,6 +503,11 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *repor
 	if hosts := contacted[outerSocketID]; len(hosts) > 0 {
 		rep.Warnings = append(rep.Warnings, report.Notice{Package: ownerLabel(inv, outerSocketID),
 			Message: "tried to contact " + strings.Join(hosts, ", ") + ", which no package is allowed."})
+	}
+	if intr.Err() != nil {
+		// Killed with everything in it; the deferred clean-up removes the
+		// run folder. Nothing it did can be vouched for.
+		return interrupted("Every install script was stopped with its sandbox, nothing was pinned, and guardpm's run folder was removed. Packages may be part-built: run `guardpm " + e.command() + "` again.")
 	}
 	if err != nil {
 		return fail("couldn't start the outer sandbox: %v", err)
@@ -939,6 +1010,22 @@ func plantHomes(runDir string, plan decide.Plan, random io.Reader) (decoy.Home, 
 		homes[d.Package.Path] = h
 	}
 	return outer, homes, nil
+}
+
+// runFolderProblem explains a failure to make or write guardpm's run folder
+// under tempDir ("" is the system's), with what to do about it (M27).
+func runFolderProblem(tempDir string, err error) string {
+	dir := tempDir
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	switch {
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+		return fmt.Sprintf("the disk holding %s is full (%v). Free some space there, or point TMPDIR at a folder on another disk.", dir, err)
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EROFS), errors.Is(err, syscall.ENOTDIR):
+		return fmt.Sprintf("guardpm makes a private folder for each run under %s, and couldn't (%v). Make sure that folder exists and you can write to it, or point TMPDIR at another one.", dir, err)
+	}
+	return fmt.Sprintf("guardpm's run folder under %s: %v", dir, err)
 }
 
 // prepareRunDir creates guardpm's private run folder: an empty npm config, a

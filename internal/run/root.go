@@ -1,6 +1,7 @@
 package run
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -113,7 +114,15 @@ func (e Env) root(stdout, stderr io.Writer, inv lockfile.Inventory, o Outcome, r
 	var ran []string
 	for _, c := range rootCalls(scripts, inv.RootScripts) {
 		fmt.Fprintf(stdout, "guardpm "+e.command()+": running `npm %s` (outside the sandbox)\n", strings.Join(c.args, " "))
-		code, err := e.Npm(c.args, e.Environ, stdout, stderr)
+		code, err := e.Npm(e.interrupt(), c.args, e.Environ, stdout, stderr)
+		if intr := e.interrupt(); intr.Err() != nil {
+			rs.State, rs.Failed, rs.NotRun = report.RootFailed, c.events, notRun(inv.RootScripts, ran, c.events)
+			rep.Stopped = &report.Stop{
+				Reason: context.Cause(intr).Error() + ".",
+				Advice: "Your project's own " + strings.Join(c.events, "/") + " was stopped, with everything npm had started for it; the dependencies' pins stand. Run `guardpm " + e.command() + "` again.",
+			}
+			return Interrupted
+		}
 		if err != nil || code != 0 {
 			if err != nil {
 				fmt.Fprintf(stderr, "guardpm "+e.command()+": running `npm %s`: %v\n", strings.Join(c.args, " "), err)

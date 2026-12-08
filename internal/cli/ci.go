@@ -138,11 +138,16 @@ func runPipeline(cmd string, args []string, stdout, stderr io.Writer) int {
 		if timeout > 0 {
 			env.ScriptTimeout = timeout
 		}
-		switch pipeline.CI(env, stdout, stderr) {
+		interrupt, stopListening := interruptible(stderr, cmd)
+		defer stopListening()
+		env.Interrupt = interrupt
+		switch o := pipeline.CI(env, stdout, stderr); o {
 		case pipeline.OK:
 			return ExitOK
 		case pipeline.Incomplete:
 			return ExitBlocked
+		case pipeline.Interrupted:
+			return pipeline.ExitCode(o, interrupt)
 		default:
 			return ExitEnvUsage
 		}
