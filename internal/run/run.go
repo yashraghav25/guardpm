@@ -104,6 +104,18 @@ type Env struct {
 	Version string
 	// JSONFile, if set, is where the JSON report goes (--json, spec D12).
 	JSONFile string
+	// Install, if set, makes this `guardpm install`: phase 1 adds these
+	// package specs (CheckSpec has accepted them) with `npm install
+	// --ignore-scripts`, instead of `npm ci --ignore-scripts` (spec D3, M26).
+	Install []string
+}
+
+// command is the guardpm command this run is.
+func (e Env) command() string {
+	if len(e.Install) > 0 {
+		return "install"
+	}
+	return "ci"
 }
 
 // Network is the proxy as a run uses it (*proxy.Proxy).
@@ -224,7 +236,7 @@ func deniedByPath(events []proxy.Event) map[string][]string {
 // Progress goes out as it happens; the results are one report at the end
 // (spec D12, M25), as text, and as JSON with --json.
 func CI(e Env, stdout, stderr io.Writer) Outcome {
-	rep := report.New(e.Version, "ci")
+	rep := report.New(e.Version, e.command())
 	rep.Policy.File = policy.FileName
 	var inv lockfile.Inventory
 	o := e.ci(stdout, stderr, &inv, rep)
@@ -236,7 +248,7 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	}
 	if e.JSONFile != "" {
 		if err := report.WriteJSON(e.JSONFile, rep); err != nil {
-			fmt.Fprintf(stderr, "guardpm ci: writing the JSON report: %v\n", err)
+			fmt.Fprintf(stderr, "guardpm "+e.command()+": writing the JSON report: %v\n", err)
 			if o == OK {
 				o = EnvError
 			}
@@ -248,10 +260,11 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 // ci runs phases 0 to 4 and the policy update (spec D3), filling in rep;
 // invOut is the inventory once there is one.
 func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *report.Report) Outcome {
-	say := func(format string, a ...any) { fmt.Fprintf(stdout, "guardpm ci: "+format+"\n", a...) }
+	prefix := "guardpm " + e.command() + ": "
+	say := func(format string, a ...any) { fmt.Fprintf(stdout, prefix+format+"\n", a...) }
 	fail := func(format string, a ...any) Outcome {
 		rep.Error = fmt.Sprintf(format, a...)
-		fmt.Fprintf(stderr, "guardpm ci: %s\n", rep.Error)
+		fmt.Fprintf(stderr, "%s%s\n", prefix, rep.Error)
 		return EnvError
 	}
 
@@ -275,12 +288,17 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *repor
 	if checks.Count(doctor.Warn) > 0 {
 		var b strings.Builder
 		doctor.RenderProblems(&b, checks)
-		fmt.Fprintf(stderr, "guardpm ci: warning:\n%s\n", b.String())
+		fmt.Fprintf(stderr, "guardpm "+e.command()+": warning:\n%s\n", b.String())
 	}
 
 	// ---- phase 1: fetch, with no package code running. ----
 	args, env := npmNoScripts(e.Environ, "ci")
-	say("fetching packages with `npm %s` (no package code runs)", strings.Join(args, " "))
+	if len(e.Install) > 0 {
+		args, env = npmAdd(e.Environ, e.Install)
+		say("adding %s with `npm %s` (no package code runs)", strings.Join(e.Install, ", "), strings.Join(args, " "))
+	} else {
+		say("fetching packages with `npm %s` (no package code runs)", strings.Join(args, " "))
+	}
 	code, err := e.Npm(args, env, stdout, stderr)
 	switch {
 	case err != nil:
@@ -293,6 +311,12 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *repor
 	// that only an installed package reveals (spec D4). ----
 	inv, err := lockfile.Load(e.FS())
 	if err != nil {
+		if len(e.Install) > 0 {
+			// npm has changed the project by now (with no code run): say
+			// how to take it back.
+			return fail("after adding %s: %v\nnpm has already added it to package.json and the lockfile (no package code ran); `npm uninstall --ignore-scripts <name>` takes it out again.",
+				strings.Join(e.Install, ", "), err)
+		}
 		return fail("reading the project after fetching: %v", err)
 	}
 	*invOut = inv
@@ -437,7 +461,7 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *repor
 		return Incomplete
 	}
 	for _, p := range slices.Sorted(maps.Keys(hard)) {
-		fmt.Fprintf(stderr, "guardpm ci: hard block: %s %s, so guardpm stopped the whole install at once (spec D10).\n",
+		fmt.Fprintf(stderr, "guardpm "+e.command()+": hard block: %s %s, so guardpm stopped the whole install at once (spec D10).\n",
 			ownerLabel(inv, p), strings.Join(hard[p], " and "))
 	}
 	if res.TimedOut {
@@ -451,9 +475,9 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *repor
 	npmFailed := res.ExitCode != 0 || res.Stopped
 	switch {
 	case res.Stopped:
-		fmt.Fprintln(stderr, "guardpm ci: `npm rebuild` was killed with everything in its sandbox, so scripts that hadn't finished never will.")
+		fmt.Fprintln(stderr, "guardpm "+e.command()+": `npm rebuild` was killed with everything in its sandbox, so scripts that hadn't finished never will.")
 	case npmFailed:
-		fmt.Fprintf(stderr, "guardpm ci: install scripts failed: `npm rebuild` exited with %d (see npm's output above). The sandbox and everything in it were stopped.\n", res.ExitCode)
+		fmt.Fprintf(stderr, "guardpm "+e.command()+": install scripts failed: `npm rebuild` exited with %d (see npm's output above). The sandbox and everything in it were stopped.\n", res.ExitCode)
 	}
 
 	// ---- completeness check: the sandbox is gone, so nothing writes to the
@@ -681,7 +705,7 @@ func (e Env) settle(stderr io.Writer, inv lockfile.Inventory, pol *policy.Policy
 			// Unreachable by design; if it ever happens, write nothing.
 			rep.Error = fmt.Sprintf("internal error: the policy update would widen the permissions of %s; %s was left untouched.",
 				strings.Join(names, ", "), policy.FileName)
-			fmt.Fprintf(stderr, "guardpm ci: %s\n", rep.Error)
+			fmt.Fprintf(stderr, "guardpm "+e.command()+": %s\n", rep.Error)
 			return EnvError
 		}
 		rep.Policy.Pinned, rep.Policy.Pruned = installedLabels(applied.Pinned), installedLabels(applied.Pruned)
@@ -691,7 +715,7 @@ func (e Env) settle(stderr io.Writer, inv lockfile.Inventory, pol *policy.Policy
 		} else {
 			if err := e.WritePolicy(applied.Policy); err != nil {
 				rep.Error = fmt.Sprintf("writing %s: %v", policy.FileName, err)
-				fmt.Fprintf(stderr, "guardpm ci: %s\n", rep.Error)
+				fmt.Fprintf(stderr, "guardpm "+e.command()+": %s\n", rep.Error)
 				return EnvError
 			}
 			rep.Policy.State = report.PolicyUpdated
@@ -970,6 +994,17 @@ func npmNoScripts(environ []string, args ...string) ([]string, []string) {
 	}
 	env = append(env, "npm_config_ignore_scripts=true")
 	return append(append([]string{}, args...), "--ignore-scripts"), env
+}
+
+// npmAdd is phase 1 of `guardpm install` (M26): `npm install
+// --ignore-scripts -- <specs>`, with the environment npmNoScripts gives.
+// The specs come after "--", so npm reads every one as a package, never as
+// an option, even one CheckSpec somehow let through; and --ignore-scripts
+// comes before it, where npm reads it as an option (after "--" it would be
+// a package name).
+func npmAdd(environ, specs []string) ([]string, []string) {
+	_, env := npmNoScripts(environ)
+	return append([]string{"install", "--ignore-scripts", "--"}, specs...), env
 }
 
 // running lists the scripted packages guardpm expects npm to run (see runs).

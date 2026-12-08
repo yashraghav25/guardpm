@@ -59,6 +59,7 @@ type fakeEnv struct {
 	shimLog func([]runlog.Entry) []runlog.Entry
 
 	frozen   bool             // --frozen-policy
+	install  []string         // guardpm install's specs (M26)
 	jsonFile string           // --json (M25)
 	written  []*policy.Policy // policies saved
 	removed  []string         // packages removed (D17)
@@ -228,7 +229,7 @@ func (f *fakeEnv) env() Env {
 		Doctor: func() doctor.Report { return f.report },
 		Npm: func(args, env []string, stdout, stderr io.Writer) (int, error) {
 			f.calls = append(f.calls, npmCall{args: args, env: env})
-			if args[0] != "ci" { // the project's own scripts (M24)
+			if args[0] == "run-script" || args[0] == "exec" { // the project's own scripts (M24)
 				io.WriteString(stdout, "ran "+strings.Join(args, " ")+"\n")
 				return f.rootExit[args[1]], nil
 			}
@@ -247,6 +248,7 @@ func (f *fakeEnv) env() Env {
 		TempDir:      f.tempDir,
 		FrozenPolicy: f.frozen,
 		JSONFile:     f.jsonFile,
+		Install:      f.install,
 		Version:      "test",
 		WritePolicy: func(p *policy.Policy) error {
 			f.written = append(f.written, p.Clone())
@@ -341,7 +343,7 @@ func (f *fakeEnv) run(t *testing.T) (Outcome, string, string) {
 	// the fetch, with the user's environment, as npm ci runs them. Never a
 	// dependency's.
 	for i, c := range f.calls {
-		if i == 0 || c.args[0] == "ci" {
+		if i == 0 || c.args[0] == "ci" || c.args[0] == "install" {
 			assertNoScripts(t, c)
 			continue
 		}
@@ -444,8 +446,19 @@ func assertRootCall(t *testing.T, c npmCall, environ []string) {
 
 func assertNoScripts(t *testing.T, c npmCall) {
 	t.Helper()
-	if !slices.Contains(c.args, "--ignore-scripts") {
-		t.Errorf("npm %v: missing --ignore-scripts", c.args)
+	// The M26 review focus: npm reads options only before "--", and there
+	// the only one is --ignore-scripts; after it, only package specs.
+	opts := c.args
+	if i := slices.Index(c.args, "--"); i >= 0 {
+		opts = c.args[:i]
+	}
+	if !slices.Contains(opts, "--ignore-scripts") {
+		t.Errorf("npm %v: missing --ignore-scripts, where npm reads it as an option", c.args)
+	}
+	for _, a := range opts {
+		if a != "ci" && a != "install" && a != "--ignore-scripts" {
+			t.Errorf("npm %v: %q reaches npm as an option", c.args, a)
+		}
 	}
 	forced := false
 	for _, kv := range c.env {

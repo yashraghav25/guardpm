@@ -190,6 +190,15 @@ your machine (host)
 
 **`guardpm install <pkg…>`** runs `npm install <pkg…> --ignore-scripts` on the host. That updates `package.json` and the lockfile without running any package code. It then continues from phase 2. `npm rebuild` re-runs all packages' scripts, not only the new ones. That's safe, because approved packages run under their own policy, but slower. Running only the new packages is a later optimisation.
 
+**`guardpm install`, as built in M26:**
+- **Only package specs reach npm.** guardpm's own options (`--frozen-policy`, `--json`, `--script-timeout`) are taken out; any other argument that looks like an option is refused before anything runs. An npm option could turn scripts back on (`--foreground-scripts`, `--ignore-scripts=false`, `--script-shell`, …).
+- **The npm call:** `npm install --ignore-scripts -- <specs>`, with `npm_config_ignore_scripts=true` forced in the environment as for `ci` (M8). The specs come after `--`, so npm reads each one as a package, never as an option. `--ignore-scripts` comes before it, where npm reads it as an option. Checked with npm 11: `--ignore-scripts` also stops a transitive git dependency's `prepare`.
+- **Specs are checked before npm changes anything (D14):**
+  - accepted: registry names, versions, ranges and tags, scoped names, `npm:` aliases (their target is checked too), and local tarballs;
+  - refused: git sources (including GitHub's `user/repo` shorthand), URLs, local folders and `link:`.
+  - If npm brings in something that's then refused, such as a transitive git dependency, the run stops before any script. The message says npm has already changed `package.json` and the lockfile (with no code run), and how to take it out again (`npm uninstall --ignore-scripts <name>`).
+- **The rest is `ci`'s pipeline** from phase 2, for every package, new or not, with the same report (titled "guardpm install report") and exit codes. `install` needs at least one spec and has no `--plan`.
+
 **Why the hybrid:** npm keeps its exact script behaviour (ordering, `npm_*` variables, the implicit `node-gyp rebuild`, optional dependencies, bin links), so guardpm doesn't reimplement it. If routing through the shim ever fails, the script still runs inside the outer sandbox, with no secrets and only allowlisted network, so it fails closed. The completeness check turns that kind of silent routing failure into an error.
 
 **Accepted cost:** the outer sandbox has the **union** of every package's granted permissions (D8). A script that bypassed the shim would get that union, which is bounded and contains no secrets, rather than its own narrower policy.

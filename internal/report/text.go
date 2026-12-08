@@ -78,7 +78,8 @@ func escapeLen(s string) int {
 
 func render(b *strings.Builder, r *Report) {
 	p := func(format string, a ...any) { fmt.Fprintf(b, format, a...) }
-	p("\nguardpm ci report\n-----------------\n")
+	title := "guardpm " + r.Command + " report"
+	p("\n%s\n%s\n", title, strings.Repeat("-", len(title)))
 	t := r.Totals
 	p("%s installed, %d with install scripts: %d approved, %d changed, %d new",
 		plural(t.Installed, "package"), t.WithScripts, t.Approved, t.Changed, t.New)

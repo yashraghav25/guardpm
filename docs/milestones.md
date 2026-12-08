@@ -623,15 +623,28 @@ Mutation-checked: 10 mutations, each caught by its test.
 **Review focus:** the order, and that they're skipped on failure.
 **Provisional commit:** `feat(ci): run root project lifecycle scripts after sandboxed deps`
 
-### M25 — Full report and `--json`
+### M25 — Full report and `--json` ✅
+
+**Status:** done 2026-12-08 (commit 19cc237). CI run 48143855920 is green on both runners.
+- **What it does:** progress streams during the run; the results are one report at the end (`internal/report`).
+  - It gives totals and a one-line result (OK / INCOMPLETE / STOPPED), then a table of every scripted package.
+  - "What to do" covers each package needing attention: what happened, the evidence, the exact `guardpm approve …` that grants what it was refused (or, for a violation, how to find what pulls it in), and the last 30 lines of its output.
+  - Then the completeness check, removals, skips, root scripts and policy.
+- **`--json FILE`:** the same report, versioned (`schemaVersion` 1), written atomically, and checked up front.
+- **`--script-timeout DUR`:** 1s to 2h.
+- **Found along the way:**
+  - Script output had to be kept by the shim in a size-capped file per package, so it survives the kill switch.
+  - Script-supplied text (output, hostnames) could carry terminal escapes or bidi controls that hide or forge report lines; it's now cleaned in both the text and the JSON.
+
+Mutation-checked: 18 mutations, each caught by its test.
 
 **Blocked by:** M23, M24.
 **Delivers:** the final human report and machine-readable JSON (D12).
 
-- [ ] Report sections exactly as in D12: totals, per-package lines, details for blocked packages (last 30 lines of output, denied hosts, decoy files touched), completeness check, unsandboxed root scripts, policy changes
-- [ ] `--json FILE`, with a versioned schema
-- [ ] `--script-timeout` flag
-- [ ] Golden-file tests for the text and JSON of a mixed run (approved, changed, new, blocked)
+- [x] Report sections exactly as in D12: totals, per-package lines, details for blocked packages (last 30 lines of output, denied hosts, decoy files touched), completeness check, unsandboxed root scripts, policy changes
+- [x] `--json FILE`, with a versioned schema
+- [x] `--script-timeout` flag
+- [x] Golden-file tests for the text and JSON of a mixed run (approved, changed, new, blocked)
 
 **Review focus:** readability. Would *you* know what to do after reading it?
 **Provisional commit:** `feat(report): human summary and versioned JSON report`

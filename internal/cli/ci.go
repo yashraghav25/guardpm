@@ -22,22 +22,54 @@ var (
 	newRunEnv = pipeline.System
 )
 
-const ciUsage = "usage: guardpm ci [--frozen-policy] [--json FILE] [--script-timeout DUR] [--plan]"
+var usages = map[string]string{
+	"ci":      "usage: guardpm ci [--frozen-policy] [--json FILE] [--script-timeout DUR] [--plan]",
+	"install": "usage: guardpm install <package>… [--frozen-policy] [--json FILE] [--script-timeout DUR]",
+}
 
 // maxScriptTimeout is the outer sandbox's own limit for the whole `npm
 // rebuild`: a longer per-script limit could never apply.
 const maxScriptTimeout = 2 * time.Hour
 
 func runCI(args []string, stdout, stderr io.Writer) int {
+	return runPipeline("ci", args, stdout, stderr)
+}
+
+// runInstall is `guardpm install <package>…` (spec D3, milestone M26):
+// `npm install --ignore-scripts` adds them, then the same pipeline as ci.
+func runInstall(args []string, stdout, stderr io.Writer) int {
+	return runPipeline("install", args, stdout, stderr)
+}
+
+// runPipeline parses the flags `guardpm ci` and `guardpm install` share and
+// runs the pipeline.
+//
+// The M26 review focus: nothing but package specs ever reaches npm from the
+// command line. Every argument that looks like an option is one of
+// guardpm's own, or refused: an npm option passed along could re-enable
+// scripts (--foreground-scripts, --ignore-scripts=false, …).
+func runPipeline(cmd string, args []string, stdout, stderr io.Writer) int {
 	usage := func(format string, a ...any) int {
-		fmt.Fprintf(stderr, "guardpm ci: "+format+" ("+ciUsage+")\n", a...)
+		fmt.Fprintf(stderr, "guardpm "+cmd+": "+format+" ("+usages[cmd]+")\n", a...)
 		return ExitEnvUsage
 	}
 	plan, frozen := false, false
 	var jsonFile string
 	var timeout time.Duration
+	var specs []string
+	onlySpecs := false // after "--"
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		if onlySpecs || !strings.HasPrefix(a, "-") {
+			if cmd != "install" {
+				return usage("unknown argument %q", a)
+			}
+			if err := pipeline.CheckSpec(a); err != nil {
+				return usage("%v", err)
+			}
+			specs = append(specs, a)
+			continue
+		}
 		name, value, hasValue := strings.Cut(a, "=")
 		switch name {
 		case "--json", "--script-timeout":
@@ -62,21 +94,28 @@ func runCI(args []string, stdout, stderr io.Writer) int {
 			timeout = d
 			continue
 		}
-		switch a {
-		case "--plan":
+		switch {
+		case a == "--plan" && cmd == "ci":
 			plan = true
-		case "--frozen-policy":
+		case a == "--frozen-policy":
 			frozen = true
+		case a == "--" && cmd == "install":
+			onlySpecs = true
+		case cmd == "install":
+			return usage("%q isn't one of guardpm's options, and guardpm passes nothing but package names to npm: an npm option could turn install scripts back on", a)
 		default:
 			return usage("unknown argument %q", a)
 		}
+	}
+	if cmd == "install" && len(specs) == 0 {
+		return usage("name the packages to add")
 	}
 	if plan && jsonFile != "" {
 		return usage("--json is for a run; --plan only prints what a run would do")
 	}
 	wd, err := getwd()
 	if err != nil {
-		fmt.Fprintf(stderr, "guardpm ci: can't read the current folder: %v\n", err)
+		fmt.Fprintf(stderr, "guardpm %s: can't read the current folder: %v\n", cmd, err)
 		return ExitEnvUsage
 	}
 	if jsonFile != "" {
@@ -95,6 +134,7 @@ func runCI(args []string, stdout, stderr io.Writer) int {
 		env := newRunEnv(wd)
 		env.FrozenPolicy = frozen
 		env.JSONFile, env.Version = jsonFile, version
+		env.Install = specs
 		if timeout > 0 {
 			env.ScriptTimeout = timeout
 		}

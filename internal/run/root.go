@@ -105,18 +105,18 @@ func (e Env) root(stdout, stderr io.Writer, inv lockfile.Inventory, o Outcome, r
 	scripts, err := rootScripts(e.FS())
 	if err != nil {
 		rep.Error = fmt.Sprintf("reading your project's scripts: %v", err)
-		fmt.Fprintf(stderr, "guardpm ci: %s\n", rep.Error)
+		fmt.Fprintf(stderr, "guardpm "+e.command()+": %s\n", rep.Error)
 		return EnvError
 	}
 	fmt.Fprintf(stdout, "\nEvery dependency passed. Running your project's own scripts (%s) on the host, OUTSIDE guardpm's sandbox, as npm ci would (spec D3): they run with your full access.\n",
 		strings.Join(inv.RootScripts, ", "))
 	var ran []string
 	for _, c := range rootCalls(scripts, inv.RootScripts) {
-		fmt.Fprintf(stdout, "guardpm ci: running `npm %s` (outside the sandbox)\n", strings.Join(c.args, " "))
+		fmt.Fprintf(stdout, "guardpm "+e.command()+": running `npm %s` (outside the sandbox)\n", strings.Join(c.args, " "))
 		code, err := e.Npm(c.args, e.Environ, stdout, stderr)
 		if err != nil || code != 0 {
 			if err != nil {
-				fmt.Fprintf(stderr, "guardpm ci: running `npm %s`: %v\n", strings.Join(c.args, " "), err)
+				fmt.Fprintf(stderr, "guardpm "+e.command()+": running `npm %s`: %v\n", strings.Join(c.args, " "), err)
 			}
 			rs.State, rs.Failed, rs.NotRun = report.RootFailed, c.events, notRun(inv.RootScripts, ran, c.events)
 			return Incomplete

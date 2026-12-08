@@ -29,6 +29,7 @@ type command struct {
 // A later milestone adds install here.
 var commands = []command{
 	{name: "ci", summary: "Install from the lockfile, each install script in its own sandbox", run: runCI},
+	{name: "install", summary: "Add packages (no code runs as npm adds them), then run every install script as ci does", run: runInstall},
 	{name: "approve", summary: "Grant a package permissions and pin its installed versions", run: runApprove},
 	{name: "doctor", summary: "Check whether this machine can run guardpm's sandboxes", run: runDoctor},
 	{name: "setup", summary: "Once, with sudo: let bubblewrap create user namespaces where Ubuntu 23.10+ restricts them", run: runSetup},
