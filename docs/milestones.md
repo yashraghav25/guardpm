@@ -669,15 +669,25 @@ Mutation-checked: 11 mutations, each caught by its test.
 **Review focus:** that npm's arguments can't be used to re-enable scripts (e.g. a user passing `--foreground-scripts`). Pass-through is limited to package specs only.
 **Provisional commit:** `feat(install): add dependencies with sandboxed scripts`
 
-### M27 — Concurrency, interrupts and cleanup
+### M27 — Concurrency, interrupts and cleanup ✅
+
+**Status:** done 2026-12-08 (commit 1a9f237). CI run 48153892584 is green on both runners; the full-disk test (a 4 KiB tmpfs mounted with sudo) ran on both.
+- **Interrupts:** the first Ctrl-C or SIGTERM stops everything guardpm started: the outer sandbox, npm on the host, and npm's whole process group, so the project's own scripts' processes go too. guardpm then removes its run folder, writes nothing, reports INTERRUPTED and exits 128+signal (130/143). A second signal quits at once.
+- **Run folder errors:** a run folder that can't be created, or a full disk, stops with exit 2 and says what to do.
+- **Under load:** 20 generated packages run in parallel, and each keeps its own verdict, refused hosts, warnings and output.
+- **Found along the way:**
+  - Killing npm alone would orphan the processes the project's own scripts started (a mutation proved it), hence the process group.
+  - npm leaves its own `node-compile-cache` in `TMPDIR`, which isn't guardpm's to remove.
+
+Mutation-checked: 14 mutations, each caught by its test.
 
 **Blocked by:** M26.
 **Delivers:** robustness under real-world conditions.
 
-- [ ] A stress fixture with 20 scripted packages that npm runs in parallel. M1 observed up to 10 at once, so 20 saturates npm's concurrency. The log, sockets and decoy watchers stay correct.
-- [ ] Ctrl-C or SIGTERM during phase 3 leaves no processes behind, and the run folder is removed
-- [ ] Clear errors for a full disk or a run folder that can't be created
-- [ ] Integration tests for each
+- [x] A stress fixture with 20 scripted packages that npm runs in parallel. M1 observed up to 10 at once, so 20 saturates npm's concurrency. The log, sockets and decoy watchers stay correct.
+- [x] Ctrl-C or SIGTERM during phase 3 leaves no processes behind, and the run folder is removed
+- [x] Clear errors for a full disk or a run folder that can't be created
+- [x] Integration tests for each
 
 **Review focus:** signal handling paths.
 **Provisional commit:** `fix: harden parallel scripts, interrupts and run cleanup`

@@ -1,0 +1,566 @@
+# guardpm
+
+guardpm runs the install scripts of your npm dependencies, each in its own
+sandbox. A `postinstall` that tries to read your SSH keys finds fake ones,
+can't reach the network unless you've allowed it a host, and can write only
+inside its own package folder. When a script tries something it isn't
+allowed, the install fails and the report says what it tried; touching
+credentials stops everything at once.
+
+You use it in place of `npm ci` (and `npm install <pkg>`) on Linux, for
+projects with a `package-lock.json` (see [what it supports](#known-limitations)).
+A policy file you commit, `guardpm.policy.json`, records which packages may
+do what.
+
+> **Status: MVP.** guardpm works and is tested on Ubuntu 22.04 and 24.04
+> (and WSL2), with Node 26 and npm 11. It hasn't had an outside security
+> review. Read [what it doesn't protect](#what-guardpm-doesnt-protect) and
+> the [known limitations](#known-limitations) before relying on it.
+
+- [What guardpm protects](#what-guardpm-protects)
+- [What guardpm doesn't protect](#what-guardpm-doesnt-protect)
+- [Requirements](#requirements)
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Approving packages](#approving-packages)
+- [The policy file](#the-policy-file)
+- [Commands, flags and exit codes](#commands-flags-and-exit-codes)
+- [Using guardpm in CI (GitHub Actions)](#using-guardpm-in-ci-github-actions)
+- [Ubuntu 23.10, 24.04 and newer](#ubuntu-2310-2404-and-newer)
+- [Troubleshooting](#troubleshooting)
+- [Known limitations](#known-limitations)
+
+## What guardpm protects
+
+During `guardpm ci` and `guardpm install`, every dependency's install
+scripts (`preinstall`, `install`, `postinstall`, and npm's implicit
+`node-gyp rebuild`) run in a sandbox of their own:
+
+- **No real secrets.** The script gets a fresh home folder with **decoy**
+  credentials (AWS, SSH, GitHub, gcloud, Docker, git, npm), decoy tokens in
+  its environment, and none of your real environment variables unless you
+  grant one by name. Your real home folder, `/mnt` and your project's
+  source files aren't visible at all.
+- **No writes outside its own folder.** The project's `node_modules` is
+  read-only, except the package's own folder, and the script has a private
+  `/tmp`. Writes anywhere else fail.
+- **No network, unless you allow a host.** Scripts reach the network only
+  through guardpm's proxy, which allows exactly the hostnames you've
+  granted that package, and nothing else: no wildcards, no IP addresses.
+- **Only expected programs.** A script can run `node`, `sh` and a list of
+  everyday tools. Compilers, network tools such as `curl`, other shells and
+  interpreters don't run unless granted (and some never do).
+- **A time limit, and nothing left behind.** Each script is stopped after
+  10 minutes by default, with every process it started.
+
+On top of that:
+
+- **Credential theft stops the whole install.** Reading a decoy
+  credential, or sending a decoy token where guardpm can see it (in a
+  hostname, or over plain HTTP), kills every script at once and fails the
+  install (exit 1). The decoys contain nothing real.
+- **New packages get nothing.** A package guardpm hasn't seen before runs
+  with no permissions. If it passes, it's pinned automatically. If it needs
+  something, it's blocked, and the report says what it tried and the exact
+  `guardpm approve` that would allow it.
+- **Upgrades don't get more than you approved.** A new version of an
+  approved package runs with the old version's permissions. If it now
+  tries something more (say, a new host), it's blocked as "needs new
+  permissions".
+- **It fails closed.** If the sandbox can't be set up, nothing runs:
+  guardpm never falls back to running scripts unsandboxed.
+
+## What guardpm doesn't protect
+
+- **Code that runs when your app uses a package.** guardpm protects the
+  *install*. Whatever a package does when you `require()` it, in your
+  tests or in production, isn't sandboxed.
+- **Your project's own scripts.** Your `package.json`'s own `preinstall`,
+  `postinstall`, `prepare` and so on run on your machine, **outside** the
+  sandbox, with your full access, as `npm ci` would run them. guardpm runs
+  them only after every dependency has passed, and says so in the report.
+- **Anything an allowed host receives.** Once you allow a package a host,
+  it can send that host whatever it can read inside its sandbox. Over HTTPS
+  guardpm can't see what it sends.
+- **Malicious behaviour that stays within its grants.** guardpm stops what
+  a package isn't allowed to do. A package (or a hijacked update of one)
+  that does harm only with what it's already allowed passes.
+
+The [known limitations](#known-limitations) list the rest, precisely.
+
+## Requirements
+
+- **Linux.** Ubuntu 22.04 and 24.04 and WSL2 (Ubuntu 24.04) are tested;
+  other distributions with the pieces below should work. Not macOS or
+  native Windows; on Windows, use WSL2 and keep your project inside the
+  Linux filesystem (not under `/mnt/c`).
+- **bubblewrap** (`bwrap`) 0.8.0 or newer. 0.6.1 (Ubuntu 22.04) works with
+  one hardening missing; `guardpm doctor` says so.
+- **Landlock** in the kernel (Linux 5.13+; 5.19+ for its write rules).
+- **Node.js 26 and npm 11** are what guardpm is verified with. npm 7 to 10
+  and newer majors are accepted with a warning, but unverified; older npm
+  is refused.
+- **On Ubuntu 23.10 and newer** (including 24.04), a one-time
+  `sudo guardpm setup`: see [below](#ubuntu-2310-2404-and-newer).
+- **Go 1.27** to build guardpm.
+
+## Install
+
+guardpm has no release binaries yet. Build it from source, at a commit
+you've reviewed:
+
+```sh
+git clone https://github.com/yashraghav25/guardpm
+cd guardpm
+git checkout <commit>
+make build                                   # writes bin/guardpm
+sudo install -m 0755 bin/guardpm /usr/local/bin/guardpm
+```
+
+Then install bubblewrap, set up Ubuntu 23.10+ if that's what you run, and
+check the machine:
+
+```sh
+sudo apt install bubblewrap      # or your distribution's package
+sudo guardpm setup               # Ubuntu 23.10+ only; prints "Not needed" elsewhere
+guardpm doctor
+```
+
+`guardpm doctor` checks everything guardpm needs and says how to fix what's
+missing. guardpm refuses to run as root; only `guardpm setup` needs sudo.
+
+## Quick start
+
+In your project's folder (it needs a `package-lock.json`, version 2 or 3):
+
+```sh
+guardpm ci
+```
+
+It installs like `npm ci`: npm fetches the packages with **no** package
+code running, then each install script runs in its sandbox. At the end
+comes the report. On a first run, without a policy file, it looks like
+this:
+
+```
+guardpm ci report
+-----------------
+2 packages installed, 2 with install scripts: 0 approved, 0 changed, 2 new.
+Result: INCOMPLETE (exit 1). 1 package needs your attention: see "What to do".
+
+Install scripts, each run in its own sandbox:
+  PACKAGE               STATUS  PERMISSIONS  RESULT                   TIME
+  fetch-prebuilt@2.1.0  new     none         FAILED → needs approval  0.1s
+  tiny-build@1.0.0      new     none         passed → pinned          0.1s
+
+What to do:
+
+  fetch-prebuilt@2.1.0 (new): its install scripts failed with no permissions.
+    It tried to contact downloads.example.com.
+    If you trust it and it needs that, approve it:
+      guardpm approve fetch-prebuilt --net downloads.example.com
+    Its last 2 lines of output:
+      | > postinstall: node fetch.js
+      | downloaded 403
+
+  Once you've decided, run `guardpm ci` again.
+
+Completeness check: passed. 2 install scripts of 2 packages went through guardpm's shim.
+guardpm.policy.json updated: pinned tiny-build@1.0.0. Review and commit it.
+
+This install is incomplete.
+```
+
+`tiny-build` needed nothing, so it was pinned. `fetch-prebuilt` wanted a
+host (the "403" is guardpm's proxy refusing it), so it waits for your
+decision.
+
+To add a package, use `guardpm install` instead of `npm install`:
+
+```sh
+guardpm install left-pad@1.3.0
+```
+
+npm adds it with its scripts turned off, then every install script runs as
+in `guardpm ci`.
+
+## Approving packages
+
+Each package with install scripts has a **status** in each run:
+
+| Status | Meaning | Runs with | If it passes | If it fails or trips a rule |
+|---|---|---|---|---|
+| **new** | Not in the policy | Nothing | Pinned automatically | Blocked: "needs approval" |
+| **approved** | This exact version is pinned | Its permissions | OK | Blocked |
+| **changed** | A new version of an approved package | The old version's permissions | Re-pinned automatically, flagged as changed | Blocked: "needs new permissions" |
+
+"Pinned" means the version and its lockfile integrity hash are recorded in
+`guardpm.policy.json`. A run never grants a permission by itself: only
+`guardpm approve` does.
+
+When a package needs something, the report suggests the grant. Review what
+the package does first, then:
+
+```sh
+guardpm approve fetch-prebuilt --net downloads.example.com --note "downloads its prebuilt binary"
+guardpm ci
+```
+
+`approve` runs nothing: it records the grant and pins the installed
+versions. The next `guardpm ci` shows whether it was enough. Commit
+`guardpm.policy.json` like any other reviewed change.
+
+The grants:
+
+| Flag | Allows |
+|---|---|
+| `--net HOST` | HTTP(S) connections to exactly this hostname (repeatable). No wildcards, no IP addresses. |
+| `--build-tools` | Compilers and build tools (`cc`, `make`, `python3`, …), for native addons. |
+| `--exec-own` | Running files from the package's own folder (an `install.sh`, a downloaded binary). |
+| `--env NAME` | Passing your environment variable `NAME` to its scripts (repeatable). |
+| `--allow-program NAME` | A system program beyond the default list, by name (repeatable). Network tools, shells, interpreters and privilege tools are refused. |
+| `--note TEXT` | A note for reviewers, kept in the policy. |
+
+Running `approve` again adds to a package's grants. To take a grant away,
+edit `guardpm.policy.json`; the diff shows it. Granting both `--exec-own`
+and `--net` lets a package download a program and run it, so guardpm warns
+about that combination.
+
+## The policy file
+
+`guardpm.policy.json` sits next to your `package.json` and is meant to be
+committed. guardpm writes it with sorted keys and a stable layout, so diffs
+stay small:
+
+```json
+{
+  "packages": {
+    "fetch-prebuilt": {
+      "note": "downloads its prebuilt binary",
+      "permissions": {
+        "buildTools": false,
+        "env": [],
+        "execOwnFiles": false,
+        "network": [
+          "downloads.example.com"
+        ],
+        "programs": []
+      },
+      "pins": [
+        {
+          "integrity": "sha512-LE2uovZGEZF5…",
+          "version": "2.1.0"
+        }
+      ]
+    }
+  },
+  "schemaVersion": 1
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `schemaVersion` | `1` |
+| `packages.<name>` | One entry per package name with install scripts. |
+| `.pins` | The approved `{version, integrity}` pairs. The integrity is copied from the lockfile. Pins of versions no longer installed are removed automatically. |
+| `.permissions.network` | Allowed hostnames. Empty: no network. |
+| `.permissions.buildTools` | Whether compilers and build tools may run. |
+| `.permissions.env` | Your environment variables passed to its scripts, by name. |
+| `.permissions.execOwnFiles` | Whether files in its own folder may be run. |
+| `.permissions.programs` | Extra system programs, by name. |
+| `.note` | Free text from whoever approved it. |
+
+Permissions belong to the package **name**, not a version: that's how a new
+version runs with the old version's permissions.
+
+guardpm also honours npm's own `allowScripts` in `package.json`: a package
+it sets to `false` is skipped, and the report lists it.
+
+## Commands, flags and exit codes
+
+| Command | What it does |
+|---|---|
+| `guardpm ci` | Clean install from the lockfile, every install script in its own sandbox. |
+| `guardpm install <pkg>…` | Adds packages (`npm install --ignore-scripts`), then the same as `ci`. Takes registry packages and local tarballs only; npm options are refused. |
+| `guardpm approve <name> [grants]` | Grants permissions and pins the installed versions (see above). |
+| `guardpm doctor` | Checks the machine, with a fix for each problem. |
+| `sudo guardpm setup [--uninstall]` | Ubuntu 23.10+: installs (or removes) the AppArmor profile bubblewrap needs. |
+| `guardpm version` | Prints the version. |
+
+`ci` and `install` take:
+
+| Flag | Meaning |
+|---|---|
+| `--frozen-policy` | Any change the run would make to `guardpm.policy.json` fails the install instead, and the file is left alone. For CI. |
+| `--json FILE` | Also writes the report as JSON (`"schemaVersion": 1`), whatever the outcome. |
+| `--script-timeout DUR` | Each script's time limit, from `1s` to `2h` (default `10m`). |
+| `--plan` | `ci` only: shows what would run, with which permissions, and runs nothing. |
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | Everything passed. |
+| 1 | Something needs your attention: a package needs approval or new permissions, a violation, a failed script, or a policy change under `--frozen-policy`. The report says what. |
+| 2 | guardpm couldn't do its job: the machine, the project or npm. The message says why. |
+| 3 | A bug in guardpm. Please report it. |
+| 130, 143 | Interrupted by Ctrl-C or SIGTERM. Everything guardpm started was stopped and nothing was pinned. |
+
+## Using guardpm in CI (GitHub Actions)
+
+In CI, run `guardpm ci --frozen-policy`. The policy is decided on
+developers' machines and committed. CI only checks that what's installed
+matches it, and fails on anything new: a new package, a changed version, a
+package that needs more. To fix such a failure, run `guardpm ci` locally,
+review the report, and commit `guardpm.policy.json`.
+
+```yaml
+name: install
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: false
+
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yashraghav25/guardpm
+          ref: <commit>
+          path: .guardpm
+          persist-credentials: false
+
+      - name: Install guardpm
+        run: |
+          make -C .guardpm build
+          sudo install -m 0755 .guardpm/bin/guardpm /usr/local/bin/guardpm
+          rm -rf .guardpm
+
+      # ubuntu-24.04 restricts user namespaces: let bubblewrap create them.
+      - name: guardpm setup
+        run: sudo guardpm setup
+
+      - name: guardpm doctor
+        run: guardpm doctor
+
+      - name: Install dependencies
+        run: guardpm ci --frozen-policy --json guardpm-report.json
+```
+
+Notes:
+
+- **Pin what you install.** Replace `<commit>` with a guardpm commit you've
+  reviewed, and pin actions by commit, as above.
+- **The JSON report** (`guardpm-report.json`) is written whatever the
+  outcome, so a later step can upload it as an artifact or read it.
+- **Don't give the install step secrets.** guardpm keeps your environment
+  away from dependency scripts, but your own project's scripts run outside
+  the sandbox with whatever the step has.
+- **`ubuntu-22.04`** doesn't need `guardpm setup` (it prints "Not needed").
+  Its bubblewrap is 0.6.1, so `doctor` warns that one hardening is missing.
+- **Containers.** guardpm needs user namespaces. Docker's default seccomp
+  profile blocks them, so run guardpm on the runner VM, not inside a
+  container job.
+
+## Ubuntu 23.10, 24.04 and newer
+
+**Why `sudo guardpm setup` is needed.** Since 23.10, Ubuntu sets
+`kernel.apparmor_restrict_unprivileged_userns=1`. A program may still
+create a user namespace, but AppArmor takes its capabilities away inside
+it. bubblewrap needs those capabilities to build a sandbox, so it fails at
+its first step (`loopback: Failed RTM_NEWADDR: Operation not permitted`).
+Without a sandbox guardpm runs nothing. GitHub's `ubuntu-24.04` runner is
+affected too.
+
+**What `setup` installs.** Ubuntu's documented way to let one program
+through: an AppArmor profile for that program. guardpm's profile is
+embedded in the binary. `setup` writes it to
+`/etc/apparmor.d/guardpm-bwrap` and loads it with `apparmor_parser -r`. It
+prints the profile and the commands first:
+
+```
+abi <abi/4.0>,
+include <tunables/global>
+
+profile guardpm-bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+
+  include if exists <local/guardpm-bwrap>
+}
+```
+
+It grants exactly one thing: **`/usr/bin/bwrap` may create user
+namespaces** (`userns`). bubblewrap otherwise stays unconfined, as it was.
+If your bubblewrap is somewhere else, the profile names that path instead,
+and `setup` says that path hasn't been tested. On a host without the
+restriction, `setup` prints "Not needed" and changes nothing. Running it twice is harmless. As root, it can't check its own
+work, so run `guardpm doctor` as yourself afterwards.
+
+**The trade-off.** With the profile loaded, any program on the machine can
+use bubblewrap to create user namespaces with capabilities, not only
+guardpm. That's how Debian, Fedora, Ubuntu 23.04 and older, and WSL2 work
+by default. The restriction exists because user namespaces have been a
+route to kernel exploits; the profile reopens that route through bwrap.
+
+**Undoing it:**
+
+```sh
+sudo guardpm setup --uninstall
+```
+
+removes the file and unloads the profile.
+
+**Why not just turn the restriction off?**
+`sysctl kernel.apparmor_restrict_unprivileged_userns=0` would also make
+guardpm work. It's not recommended: it reopens user namespaces to *every*
+program on the machine, not only bubblewrap.
+
+## Troubleshooting
+
+Start with `guardpm doctor`. Every failed check says what's wrong and how
+to fix it:
+
+| Check | Message | Fix |
+|---|---|---|
+| Platform | `… is not supported` | guardpm runs on Linux only. On Windows, use WSL2. |
+| Running as | `root` | Run guardpm as your normal user. Only `guardpm setup` needs sudo. |
+| Project folder | `… is under /mnt` | On WSL2, move the project into the Linux filesystem (e.g. `~/projects`). |
+| bubblewrap | `not installed` | `sudo apt install bubblewrap` (0.8.0 or newer). |
+| User namespaces | `kernel.apparmor_restrict_unprivileged_userns=1` | Ubuntu 23.10+: `sudo guardpm setup` once ([why](#ubuntu-2310-2404-and-newer)). |
+| User namespaces | `user.max_user_namespaces=0` or `kernel.unprivileged_userns_clone=0` | User namespaces are disabled: the message gives the `sysctl` that enables them. |
+| User namespaces | `running inside a container …` or `a seccomp filter …` | Run guardpm on the host or a CI virtual machine, not in a container whose seccomp profile blocks namespaces (Docker's default does). |
+| Nested sandbox | `one sandbox works, but a sandbox inside it doesn't` | Not seen on tested systems: please report it with the full `doctor` output. |
+| Inner hardening | `unavailable with bubblewrap 0.6.1` (warning) | Upgrade bubblewrap to 0.8.0+. Until then, scripts can create namespaces of their own; everything else still applies. |
+| Landlock | `not available` | A newer kernel, or add `landlock` to the kernel's `lsm=` boot parameter. |
+| Landlock | `ABI 1` (warning) | A kernel before 5.19: programs are still restricted, but only the sandbox's read-only mounts limit writes. A newer kernel adds the second layer. |
+| Node.js / npm | `… on the Windows drive` | On WSL2, install Node.js inside Linux and set `appendWindowsPath = false` under `[interop]` in `/etc/wsl.conf`. |
+| npm | `npm 6…` | Upgrade npm: guardpm needs lockfile version 2, which npm 7+ writes. |
+| npm | another major than 11 (warning) | guardpm's assumptions about npm were verified with npm 11. |
+| Node headers | `not found` (warning) | Install Node.js from the official tarball (it includes headers), or grant packages that build native code `--net nodejs.org`. |
+
+Other messages:
+
+- **`npm warn Unknown env config "nodedir"`** during the script phase is
+  harmless. guardpm points npm at your local Node headers so native addons
+  build without the network, and npm 11 warns about the variable.
+- **`no package-lock.json`** or a lockfile older than version 2: create one
+  without running anything, with `npm install --package-lock-only --ignore-scripts`.
+- **"workspaces", "comes from git", a URL or a folder dependency**: these
+  aren't supported yet (see the limitations), and guardpm refuses the
+  project rather than run them unchecked.
+- **`the run folder's path is too long for a Unix socket`**: guardpm keeps
+  its per-run sockets under `TMPDIR`. Point `TMPDIR` at a shorter folder,
+  such as `/tmp`.
+- **`the disk holding … is full`** or **`guardpm makes a private folder for
+  each run under …, and couldn't`**: free space there, or point `TMPDIR` at
+  another folder you can write to.
+- **"script routing mismatch"**: npm ran an install script without
+  guardpm's shim, or the run log can't be trusted. The install fails rather
+  than guess. Check npm's version with `guardpm doctor` and run again.
+- **CI fails with `--frozen-policy` but passes locally**: the run would
+  change `guardpm.policy.json` (a new or changed package). Run `guardpm ci`
+  locally and commit the policy file.
+
+## Known limitations
+
+These are true of the current version. Most follow from where guardpm
+draws its line: it protects the install, and contains what it can't
+inspect.
+
+**What scripts can still do**
+
+1. **An allowed host can receive anything.** A package granted a host can
+   send that host whatever it can read in its sandbox, and over HTTPS
+   guardpm can't see what it sends (there's no TLS interception). Decoy
+   tokens are caught only where guardpm can read them: in hostnames, and in
+   plain-HTTP request lines, headers and bodies. They're caught only
+   verbatim: not encoded, compressed, or split across requests.
+2. **An update that stays within its grants passes.** Permissions belong to
+   the package name, so a new version of an approved package runs with the
+   old grants, including its hosts. If it passes, it's re-pinned
+   automatically (flagged "changed" in the report). With
+   `--frozen-policy` in CI, that re-pin needs a reviewed commit of the
+   policy file; without it, nothing stops it.
+3. **JavaScript is JavaScript.** Program restrictions stop scripts from
+   running *new binaries*, not from doing anything `node` can do. What a
+   script can reach comes from the filesystem view, the network proxy and
+   the environment rules, not from which programs it may run.
+4. **The outer sandbox has every grant combined.** npm itself runs in an
+   outer sandbox that may reach every host any package was granted. A
+   script that got around guardpm's per-package sandbox would get that
+   combination: bounded, with no secrets, but broader than its own grants.
+5. **The completeness check catches accidents, not attacks.** guardpm
+   checks afterwards that every expected script went through its sandbox.
+   That catches npm changing how it runs scripts; a script that escaped
+   could forge the log it's checked against.
+
+**What isn't covered at all**
+
+6. **Code that runs later.** A package can hide code in its own files that
+   runs when your app imports it. guardpm protects the install only.
+7. **Your project's own scripts** run outside the sandbox, with your full
+   access, as with `npm ci` (they see `npm_command=run`, not `ci`).
+8. **Only npm, and only some projects.** No yarn, pnpm or bun; no npm
+   workspaces; no git, remote-URL or local-folder dependencies (local
+   tarballs are fine); `package-lock.json` version 2 or 3 only. guardpm
+   refuses such projects rather than run them unchecked.
+9. **Linux only.** macOS and native Windows aren't supported; WSL2 is.
+
+**How detection works, and where it stops**
+
+10. **Decoys can be recognised.** A careful attacker can tell guardpm's
+    decoys from real credentials. The point isn't to fool them: it's that
+    real secrets are never there to be found.
+11. **Reads are caught when a decoy file is opened.** Checking that a file
+    exists isn't seen, and listing a decoy folder is only a note in the
+    report. The install stops a moment *after* the read; the decoys hold
+    nothing real, so that's enough. Another of your own processes opening a
+    file under guardpm's private run folder during the run would be taken
+    for a read.
+
+**Hardening not done yet**
+
+12. **No seccomp filter** on either sandbox yet; it's the first planned
+    post-MVP step.
+13. **With bubblewrap older than 0.8.0**, scripts can create namespaces of
+    their own. **With Landlock ABI 1** (kernels before 5.19), only the
+    sandbox's read-only mounts limit writes.
+
+**Practicalities**
+
+14. **Every run runs every package's scripts**, `guardpm install` included,
+    not only new ones.
+15. **A second Ctrl-C** quits at once, and may leave guardpm's run folder
+    behind in `TMPDIR`.
+16. **npm versions.** guardpm relies on how npm runs scripts, as verified
+    with npm 11. Other major versions get a warning from `doctor` until
+    they're verified.
+
+## Design notes and contributing
+
+The design and the evidence behind each decision are in
+[docs/spec.md](docs/spec.md), [docs/spike-results.md](docs/spike-results.md)
+and [docs/milestones.md](docs/milestones.md). To work on guardpm: `make
+test` runs the unit tests; `make test-integration` needs Linux,
+bubblewrap and, on Ubuntu 23.10+, `sudo guardpm setup`.
