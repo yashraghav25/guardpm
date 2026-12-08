@@ -3,12 +3,14 @@
 package integration
 
 import (
+	"crypto/rand"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yashraghav25/guardpm/internal/decoy"
 	"github.com/yashraghav25/guardpm/internal/proxy"
 	"github.com/yashraghav25/guardpm/internal/runlog"
 	"github.com/yashraghav25/guardpm/internal/runplan"
@@ -62,6 +64,12 @@ func newShimEnv(t *testing.T) shimEnv {
 	}
 	t.Cleanup(func() { p.Close() })
 	runDir := t.TempDir()
+	// Its decoy home and tokens (M21), as guardpm ci plants them.
+	home, err := decoy.Plant(filepath.Join(runDir, "home-0"), true, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg.Home, pkg.DecoyEnv = home.Dir, home.Env
 	runLog, err := runlog.Create(runDir)
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +91,7 @@ func newShimEnv(t *testing.T) shimEnv {
 
 // call runs script through the shim in the package's folder, with the
 // identity npm would claim for it.
-func (e shimEnv) call(name, version, integrity, script string) harness.Result {
+func (e shimEnv) call(name, version, integrity, script string, extra ...string) harness.Result {
 	e.t.Helper()
 	env := []string{
 		"PATH=" + e.nodeDir + ":/usr/bin:/bin",
@@ -93,7 +101,7 @@ func (e shimEnv) call(name, version, integrity, script string) harness.Result {
 		"npm_package_version=" + version,
 		"npm_package_integrity=" + integrity,
 	}
-	return harness.Exec(e.t, filepath.Join(e.proj, e.pkg.Path), env, e.shim, "-c", script)
+	return harness.Exec(e.t, filepath.Join(e.proj, e.pkg.Path), append(env, extra...), e.shim, "-c", script)
 }
 
 func (e shimEnv) marker() (harness.Marker, bool) {
@@ -246,5 +254,41 @@ func TestShimSandboxSeesOnlyItsOwnSocket(t *testing.T) {
 	}
 	if !strings.Contains(r.Stdout, "HTTP_PROXY=http://"+sandbox.ProxyListen) {
 		t.Errorf("no proxy variable: %q", r.Stdout)
+	}
+}
+
+// M21: a script finds its package's decoys at the usual places, in its
+// files and its environment, and never what the shim itself was started
+// with (npm passes the outer sandbox's environment along).
+func TestScriptSeesItsDecoys(t *testing.T) {
+	e := newShimEnv(t)
+	realKey := canary(t, "aws")
+	r := e.call(outsider, "1.0.0", e.pkg.Integrity, `
+cat "$HOME/.aws/credentials"
+echo "env-key=$AWS_SECRET_ACCESS_KEY"
+echo "npm-token=$NPM_TOKEN"
+grep -c _authToken "$HOME/.npmrc"
+ls -A "$HOME"
+if (echo x > "$HOME/.aws/credentials") 2>/dev/null; then echo DECOY-WRITABLE; fi
+`, "AWS_SECRET_ACCESS_KEY="+realKey, "NPM_TOKEN=npm_from_the_outer_sandbox")
+	if r.Code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", r.Code, r.Stdout, r.Stderr)
+	}
+	out := r.Stdout
+	for _, want := range []string{
+		"[default]\naws_access_key_id = AKIA",
+		"env-key=" + e.pkg.DecoyEnv["AWS_SECRET_ACCESS_KEY"],
+		"npm-token=" + e.pkg.DecoyEnv["NPM_TOKEN"],
+		".aws", ".ssh", ".config", ".docker", ".git-credentials", ".npmrc",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output doesn't contain %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, realKey) || strings.Contains(out, "npm_from_the_outer_sandbox") {
+		t.Errorf("a real value reached the script:\n%s", out)
+	}
+	if strings.Contains(out, "DECOY-WRITABLE") {
+		t.Error("the script could change its decoys")
 	}
 }

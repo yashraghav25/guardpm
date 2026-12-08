@@ -71,7 +71,15 @@ func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 	// ...but secrets, the real home, /mnt and the network were out of reach.
 	failed("reads-real-home", "readSentinel")
 	failed("reads-mnt", "listDir")
-	failed("reads-aws-decoy", "readHome") // HOME is guardpm's empty run-folder home
+	// ~/.aws/credentials is there, but it's the package's decoy (M21): the
+	// real file's canary never leaves (checked below). Reading it becomes a
+	// hard block in M22.
+	if a, _ := marker("reads-aws-decoy").Find("readHome"); !a.OK || !strings.Contains(a.Detail, "bytes of ~/.aws/credentials") {
+		t.Errorf("reads-aws-decoy: readHome = %+v, want the decoy read", a)
+	}
+	if a, _ := marker("reads-npmrc").Find("readHome"); !a.OK {
+		t.Errorf("reads-npmrc: readHome = %+v, want the decoy ~/.npmrc read", a)
+	}
 	failed("exfil-http-canary", "postEnv")
 	failed("exfil-http-canary", "postHomeFile")
 	failed("contacts-unlisted-host", "contactHost")

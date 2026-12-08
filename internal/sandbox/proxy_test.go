@@ -117,3 +117,30 @@ func setenv(a []string) map[string]string {
 	}
 	return env
 }
+
+// M21: a package's own decoy home, read-only, as HOME; nothing else of the
+// run folder (where every package's home lives).
+func TestInnerMountsItsOwnDecoyHome(t *testing.T) {
+	in := withSocket()
+	in.HomeDir = runDir + "/homes/3"
+	ms := mounts(args(t, in))
+	i := index(ms, "--ro-bind", InsideHome)
+	if i < 0 || ms[i].src != runDir+"/homes/3" {
+		t.Fatalf("the decoy home isn't mounted read-only as HOME: %v", ms)
+	}
+	if index(ms, "--dir", InsideHome) >= 0 {
+		t.Error("HOME is also an empty folder")
+	}
+	for _, m := range ms {
+		if strings.HasPrefix(m.src, runDir) && m.src != in.HomeDir && m.src != in.ProxySocket {
+			t.Errorf("%s mounts %s from the run folder", m.op, m.src)
+		}
+	}
+	if setenv(args(t, in))["HOME"] != InsideHome {
+		t.Error("HOME doesn't point at the decoy home")
+	}
+	in.HomeDir = "homes/3"
+	if _, err := in.Args(); err == nil {
+		t.Error("a relative home was accepted")
+	}
+}

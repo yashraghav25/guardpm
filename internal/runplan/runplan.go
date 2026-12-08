@@ -47,6 +47,10 @@ type Package struct {
 	// M19), the only one its sandbox gets. Empty for a package that doesn't
 	// run (denied by allowScripts).
 	Socket string `json:"socket,omitempty"`
+	// Home is this package's decoy home in the run folder, and DecoyEnv its
+	// decoy tokens (spec D10, M21): fake values, generated for this run.
+	Home     string            `json:"home,omitempty"`
+	DecoyEnv map[string]string `json:"decoyEnv,omitempty"`
 }
 
 // Permissions it runs with. buildTools, execOwnFiles and programs are

@@ -10,6 +10,7 @@
 package run
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -17,10 +18,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yashraghav25/guardpm/internal/decide"
+	"github.com/yashraghav25/guardpm/internal/decoy"
 	"github.com/yashraghav25/guardpm/internal/doctor"
 	"github.com/yashraghav25/guardpm/internal/lockfile"
 	"github.com/yashraghav25/guardpm/internal/policy"
@@ -87,6 +90,8 @@ type Env struct {
 	RemovePackage func(installPath string) error
 	// Network starts the filtering proxy for one run (spec D8, M19).
 	Network func() Network
+	// Random is where decoy values come from (M21); nil is crypto/rand.
+	Random io.Reader
 }
 
 // Network is the proxy as a run uses it (*proxy.Proxy).
@@ -259,6 +264,15 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	if err != nil {
 		return fail("creating the run log: %v", err)
 	}
+	// Decoy homes and tokens (D10): what a credential harvester finds.
+	random := e.Random
+	if random == nil {
+		random = rand.Reader
+	}
+	outerHome, homes, err := plantHomes(runDir, decisions, random)
+	if err != nil {
+		return fail("planting the decoy credentials: %v", err)
+	}
 	// The network: the proxy on the host, one socket per package (D8).
 	netw := e.Network()
 	netClosed := false
@@ -274,11 +288,16 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 		fmt.Fprintf(stderr, "guardpm ci: warning: %s is granted to %s, but it isn't set in guardpm's environment\n",
 			name, strings.Join(grantedTo(decisions, name), ", "))
 	}
+	// The outer sandbox's own decoy tokens. (Granted names can never be
+	// decoy names: the policy refuses them, D9.)
+	for k, v := range outerHome.Env {
+		outerEnv[k] = v
+	}
 	sockets, outerSocket, err := listenAll(netw, runDir, decisions)
 	if err != nil {
 		return fail("starting the network proxy: %v", err)
 	}
-	planFile, err := runplan.Write(runDir, e.plan(decisions, logFile, sockets))
+	planFile, err := runplan.Write(runDir, e.plan(decisions, logFile, sockets, homes))
 	if err != nil {
 		return fail("writing the run plan: %v", err)
 	}
@@ -530,7 +549,7 @@ func readPolicy(fsys fs.FS) (*policy.Policy, error) {
 
 // plan is the run plan the shim works from: every scripted package with its
 // lockfile identity and decide's verdict (spec D7, milestone M13).
-func (e Env) plan(decisions decide.Plan, runLog string, sockets map[string]string) *runplan.Plan {
+func (e Env) plan(decisions decide.Plan, runLog string, sockets map[string]string, homes map[string]decoy.Home) *runplan.Plan {
 	timeout := e.ScriptTimeout
 	if timeout <= 0 {
 		timeout = DefaultScriptTimeout
@@ -553,6 +572,8 @@ func (e Env) plan(decisions decide.Plan, runLog string, sockets map[string]strin
 			DeniedByNPM: d.Status == decide.DeniedByNPM,
 			Status:      string(d.Status),
 			Socket:      sockets[d.Package.Path],
+			Home:        homes[d.Package.Path].Dir,
+			DecoyEnv:    homes[d.Package.Path].Env,
 			Permissions: runplan.Permissions{
 				Network:      d.Permissions.Network,
 				BuildTools:   d.Permissions.BuildTools,
@@ -588,8 +609,33 @@ func npmSandboxEnv(runDir, nodeDir string, headers bool) map[string]string {
 	return env
 }
 
+// plantHomes plants the run's decoy homes (spec D10, M21): the outer
+// sandbox's HOME, without ~/.npmrc (npm reads it at startup, D6), and one per
+// package that runs, with one. Every value comes from random: fresh for
+// this run, different in every home.
+func plantHomes(runDir string, plan decide.Plan, random io.Reader) (decoy.Home, map[string]decoy.Home, error) {
+	outer, err := decoy.Plant(filepath.Join(runDir, "home"), false, random)
+	if err != nil {
+		return decoy.Home{}, nil, err
+	}
+	homes := map[string]decoy.Home{}
+	for i, d := range plan.Decisions {
+		if !d.Runs() {
+			continue
+		}
+		h, err := decoy.Plant(filepath.Join(runDir, "homes", strconv.Itoa(i)), true, random)
+		if err != nil {
+			return decoy.Home{}, nil, err
+		}
+		homes[d.Package.Path] = h
+	}
+	return outer, homes, nil
+}
+
 // prepareRunDir creates guardpm's private run folder: an empty npm config, a
-// cache, a HOME, and a passwd/group naming only the current user.
+// cache, a folder for the per-package decoy homes, and a passwd/group naming
+// only the current user. (The outer sandbox's HOME, "home", is a decoy home
+// planted next: plantHomes.)
 func prepareRunDir(tempDir string) (string, error) {
 	dir, err := os.MkdirTemp(tempDir, "guardpm-run-")
 	if err != nil {
@@ -602,7 +648,7 @@ func prepareRunDir(tempDir string) (string, error) {
 		"passwd": fmt.Sprintf("guardpm:x:%d:%d:guardpm sandbox:%s:/bin/sh\n", uid, gid, home),
 		"group":  fmt.Sprintf("guardpm:x:%d:\n", gid),
 	}
-	for _, sub := range []string{"home", "npm-cache"} {
+	for _, sub := range []string{"homes", "npm-cache"} {
 		if err := os.Mkdir(filepath.Join(dir, sub), 0o700); err != nil {
 			os.RemoveAll(dir)
 			return "", err

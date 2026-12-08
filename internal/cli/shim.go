@@ -108,6 +108,11 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 	if id.Package.Socket == "" {
 		return refuseAndRecord("%s@%s has no proxy socket in guardpm's plan", entry.Name, entry.Version)
 	}
+	// Its own decoy home and tokens (spec D10, M21): a harvester must find
+	// fakes, never an empty home that looks like a sandbox.
+	if id.Package.Home == "" || len(id.Package.DecoyEnv) == 0 {
+		return refuseAndRecord("%s@%s has no decoy home in guardpm's plan", entry.Name, entry.Version)
+	}
 
 	// This binary, for the inner sandbox's __exec helper. Inside the outer
 	// sandbox that's sandbox.InsideSelf.
@@ -146,7 +151,8 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 		NodeDir:     plan.NodeDir,
 		Self:        self,
 		Hardening:   plan.Hardening,
-		Env:         scriptEnv(os.Environ(), perms.Env),
+		Env:         withDecoys(scriptEnv(os.Environ(), perms.Env), id.Package.DecoyEnv),
+		HomeDir:     id.Package.Home,
 		Path:        os.Getenv("PATH"), // npm's, for this script (see sandbox.Inner.Path)
 		ProxySocket: id.Package.Socket,
 		Command:     command,
@@ -217,6 +223,16 @@ func logPath(project, wd string) string {
 }
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// withDecoys adds this package's decoy tokens (D9, D10): fakes from the
+// plan, never the outer sandbox's (npm passes those along too, but scriptEnv
+// keeps only npm's variables and the package's grants).
+func withDecoys(env, decoys map[string]string) map[string]string {
+	for k, v := range decoys {
+		env[k] = v
+	}
+	return env
+}
 
 // scriptEnv is what a script's inner sandbox gets from the environment npm
 // gave the shim (spec D9): npm's own variables, and the variables granted to

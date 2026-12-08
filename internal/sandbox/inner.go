@@ -84,6 +84,10 @@ type Inner struct {
 	// sandbox sees it), mounted at InsideProxySocket; the proxy variables
 	// then point at __forward. Empty: no route to the network at all.
 	ProxySocket string
+	// HomeDir is this package's decoy home (spec D10, M21), mounted
+	// read-only as HOME: its own decoys, never another package's. Empty: an
+	// empty, read-only HOME.
+	HomeDir string
 	// Command is what runs inside, in PackageDir.
 	Command []string
 }
@@ -119,8 +123,14 @@ func (in Inner) Args() ([]string, error) {
 		// each run in its own sandbox (spec D7). A mount point can't be
 		// renamed or removed, so the script can't swap it out either.
 		"--ro-bind-try", nested, nested,
-		"--dir", InsideHome,
 	)
+	if in.HomeDir != "" {
+		// Read-only: the decoys stay as planted, and every read of them is
+		// visible to the host's watcher (M22) through this bind mount.
+		a = append(a, "--ro-bind", in.HomeDir, InsideHome)
+	} else {
+		a = append(a, "--dir", InsideHome)
+	}
 	if in.ProxySocket != "" {
 		// Its own socket, and only that: never the run folder it lives in,
 		// which holds every other package's (M19 review focus). Read-only
@@ -191,6 +201,9 @@ func (in Inner) validate() error {
 				return fmt.Errorf("sandbox: PATH entry %q isn't an absolute path", dir)
 			}
 		}
+	}
+	if in.HomeDir != "" && (!filepath.IsAbs(in.HomeDir) || filepath.Clean(in.HomeDir) != in.HomeDir) {
+		return fmt.Errorf("sandbox: HomeDir must be a clean absolute path, got %q", in.HomeDir)
 	}
 	if in.ProxySocket != "" && (!filepath.IsAbs(in.ProxySocket) || filepath.Clean(in.ProxySocket) != in.ProxySocket) {
 		return fmt.Errorf("sandbox: ProxySocket must be a clean absolute path, got %q", in.ProxySocket)

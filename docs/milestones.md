@@ -516,13 +516,20 @@ Mutation-checked: two test gaps were found and closed, and all mutations are now
 **Review focus:** that no sandbox ever gets a socket other than its own.
 **Provisional commit:** `feat(net): route sandbox traffic through the filtering proxy`
 
-### M20 — Environment variable grants
+### M20 — Environment variable grants ✅
+
+**Status:** done 2026-12-08 (commit df17805). CI run 48078168419 is green on both runners.
+- **What it does:** the outer sandbox gets the union of granted variables and nothing else of guardpm's environment. Each inner sandbox gets only its own package's grants. A grant that isn't set is reported.
+- **End to end:** `needs-env` passes after `approve --env`, while `peeks-env`, in the same install, never sees the variable.
+- **Found along the way:** the `needs-env` fixture's variable sat in the reserved `GUARDPM_` prefix, so it could never be granted (renamed to `FIXTURE_SETTING`). `NODE_OPTIONS` and `NODE_USE_ENV_PROXY` are now reserved.
+
+Mutation-checked: 6 mutations, each caught by its test.
 
 **Blocked by:** M16.
 **Delivers:** `permissions.env` is enforced (D9).
 
-- [ ] Granted names are copied from guardpm's own environment into that package's inner sandbox, and the union goes to the outer sandbox
-- [ ] End-to-end test: `needs-env` fails, then passes after `approve --env`, while other packages still can't see the variable
+- [x] Granted names are copied from guardpm's own environment into that package's inner sandbox, and the union goes to the outer sandbox
+- [x] End-to-end test: `needs-env` fails, then passes after `approve --env`, while other packages still can't see the variable
 
 **Review focus:** small. Check that the union only reaches the outer sandbox.
 **Provisional commit:** `feat(sandbox): pass approved environment variables per package`

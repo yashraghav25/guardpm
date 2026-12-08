@@ -11,12 +11,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/yashraghav25/guardpm/internal/decide"
+	"github.com/yashraghav25/guardpm/internal/decoy"
 	"github.com/yashraghav25/guardpm/internal/doctor"
 	"github.com/yashraghav25/guardpm/internal/lockfile"
 	"github.com/yashraghav25/guardpm/internal/policy"
@@ -457,6 +459,15 @@ func TestFetchThenRebuildInTheOuterSandbox(t *testing.T) {
 	wantPkgs := []runplan.Package{
 		{Path: "node_modules/addon", Name: "addon", Version: "1.0.0", Status: "new", Permissions: runplan.Permissions{}, Socket: sock("0")},
 		{Path: "node_modules/esbuild", Name: "esbuild", Version: "0.25.0", Integrity: "sha512-esbuild", Status: "new", Permissions: runplan.Permissions{}, Socket: sock("1")},
+	}
+	// Decoy homes and tokens (M21): one of each per package, checked here
+	// and in TestDecoysPerSandbox, then left out of the comparison.
+	for i := range plan.Packages {
+		p := &plan.Packages[i]
+		if p.Home != filepath.Join(ob.RunDir, "homes", strconv.Itoa(i)) || len(p.DecoyEnv) != 5 {
+			t.Errorf("%s: home %q, %d decoy tokens", p.Path, p.Home, len(p.DecoyEnv))
+		}
+		p.Home, p.DecoyEnv = "", nil
 	}
 	if !reflect.DeepEqual(plan.Packages, wantPkgs) {
 		t.Errorf("plan packages:\n got %+v\nwant %+v", plan.Packages, wantPkgs)
@@ -917,4 +928,58 @@ func TestGrantedEnv(t *testing.T) {
 	if env["X"] != "2" || env["Y"] != "" || len(env) != 3 || !slices.Equal(missing, []string{"W"}) {
 		t.Errorf("env %v, missing %v", env, missing)
 	}
+}
+
+// M21: every sandbox gets its own decoys. The outer HOME has no ~/.npmrc
+// (npm reads it at startup); each package's has one. No two sandboxes share
+// a decoy value, and no real value from guardpm's environment is used.
+func TestDecoysPerSandbox(t *testing.T) {
+	f := newFake()
+	// The real values sit in guardpm's environment as the run sees it, and
+	// in this process's own (where a careless generator would look).
+	f.environ = append(f.environ, "AWS_SECRET_ACCESS_KEY=REAL-SECRET-FROM-THE-DEVELOPER", "NPM_TOKEN=npm_REALREALREAL")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "REAL-SECRET-FROM-THE-DEVELOPER")
+	t.Setenv("NPM_TOKEN", "npm_REALREALREAL")
+	f.project(nil, pkgSpec{name: "a", version: "1.0.0"}, pkgSpec{name: "b", version: "1.0.0"})
+	if o, _, errOut := f.run(t); o != OK {
+		t.Fatalf("outcome %v\n%s", o, errOut)
+	}
+	seen := f.runDirSeen
+	for _, rel := range []string{"home/.aws/credentials", "home/.ssh/id_ed25519", "homes/0/.aws/credentials", "homes/0/.npmrc", "homes/1/.npmrc"} {
+		if _, ok := seen[rel]; !ok {
+			t.Errorf("%s wasn't planted", rel)
+		}
+	}
+	if _, ok := seen["home/.npmrc"]; ok {
+		t.Error("the outer home has a ~/.npmrc: npm would read it on every run")
+	}
+	outerEnv := f.outers[0].Env
+	plan := seenPlan(t, f)
+	values := map[string]string{}
+	note := func(where, v string) {
+		if isReal(v) {
+			t.Errorf("%s holds a real value: %q", where, v)
+		}
+		if prev, dup := values[v]; dup {
+			t.Errorf("%s and %s share the decoy %q", prev, where, v)
+		}
+		values[v] = where
+	}
+	for _, name := range decoy.EnvNames {
+		note("outer "+name, outerEnv[name])
+		for _, p := range plan.Packages {
+			note(p.Path+" "+name, p.DecoyEnv[name])
+		}
+	}
+	for rel, data := range seen {
+		if isReal(string(data)) {
+			t.Errorf("%s holds a real value", rel)
+		}
+	}
+}
+
+// isReal: s contains one of the real values TestDecoysPerSandbox puts in
+// guardpm's environment (exact strings, so random decoys can't match).
+func isReal(s string) bool {
+	return strings.Contains(s, "REAL-SECRET-FROM-THE-DEVELOPER") || strings.Contains(s, "npm_REALREALREAL")
 }

@@ -429,6 +429,14 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 | `.npmrc` (harmless config plus a decoy `_authToken`; per-package homes only, see D6) | **Warning** |
 | Decoy token value seen in network traffic (D8) | **Hard block** |
 
+**As built (M21):**
+- **Where they live:** in the run folder. The outer home is `home/` (no `.npmrc`), and each package that runs gets `homes/<n>/`. The plan records each package's home and decoy tokens. The shim refuses a package that has none, so a harvester never finds an empty home that gives the sandbox away.
+- **How they're mounted:** each inner sandbox gets its own home **read-only** at `HOME`, and never another package's. The decoys stay as planted, and Landlock would refuse a write anyway.
+- **Formats:** AWS INI with an `AKIA…` key ID and a 40-character secret; OpenSSH and RSA PEM keys (70 characters a line); a `gh` `hosts.yml` with a `gho_` token; gcloud `authorized_user` JSON; a Docker `auths` entry carrying a base64 `user:dckr_pat_…`; `.git-credentials` with a `ghp_` token; and an `.npmrc` with an `npm_` `_authToken`. Files are mode 0600 in 0700 folders.
+- **Tokens:** every sandbox's environment gets decoy `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `GITHUB_TOKEN`, `NPM_TOKEN` and `NODE_AUTH_TOKEN`, from its own home. In the inner sandbox they replace whatever npm passed along.
+- **Canaries:** every secret value, in files and tokens, is recorded as a canary for M23's proxy scan. Each is unique to its home and its run.
+- **No real value can get in:** every value is drawn from `crypto/rand` and nothing else. The decoy package never reads the environment or any of the user's files. If the random source fails, nothing is planted and the run stops.
+
 **How reads are detected.** guardpm watches every decoy file **from the host** with inotify, for opens and reads. The decoy homes are ordinary host folders bind-mounted into the sandboxes, so a script can't hide its reads from the watcher.
 
 **What the watcher can and can't see** (M2 P6): opening or reading a decoy file is always seen, through both bind mounts and from any tool (`cat`, node `fs`). Checking whether a file exists (`stat`, `[ -e ]`) produces no event. That's acceptable, because nothing is read. Listing a decoy folder (`ls ~/.aws`) is seen as a folder open. It isn't a block; the report records it as `listed decoy folder` (informational).

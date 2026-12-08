@@ -265,3 +265,31 @@ func TestScriptEnvGetsOnlyItsOwnGrants(t *testing.T) {
 		t.Error("a package without the grant got the variable")
 	}
 }
+
+// M21: a package without its own decoy home in the plan never runs: a
+// harvester must find fakes, never an empty home.
+func TestShimRefusesAPackageWithoutADecoyHome(t *testing.T) {
+	project := shimProject(t)
+	plan, err := runplan.Read(os.Getenv(sandbox.PlanEnv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Packages[0].Socket = "/tmp/some.sock" // has a socket, but no home
+	if _, err := runplan.Write(filepath.Dir(os.Getenv(sandbox.PlanEnv)), plan); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(project, "node_modules/esbuild"))
+	setIdentity(t, "esbuild", "0.25.0", "sha512-esbuild")
+	code, _, stderr := run("__shim", "-c", "touch should-not-exist")
+	if code != ExitEnvUsage || !strings.Contains(stderr, "esbuild@0.25.0 has no decoy home in guardpm's plan") {
+		t.Errorf("code %d, stderr %q", code, stderr)
+	}
+}
+
+func TestWithDecoysOverridesNothingButDecoys(t *testing.T) {
+	env := withDecoys(map[string]string{"npm_lifecycle_event": "postinstall", "FIXTURE_SETTING": "granted"},
+		map[string]string{"AWS_SECRET_ACCESS_KEY": "fake", "NPM_TOKEN": "npm_fake"})
+	if env["AWS_SECRET_ACCESS_KEY"] != "fake" || env["NPM_TOKEN"] != "npm_fake" || env["FIXTURE_SETTING"] != "granted" || len(env) != 4 {
+		t.Errorf("env = %v", env)
+	}
+}
