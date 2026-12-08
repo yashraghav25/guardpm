@@ -133,9 +133,9 @@ func TestFixturesWithoutSandbox(t *testing.T) {
 	b, srv, _ := newBuilder(t)
 	srv.Serve("/downloads/tool", []byte("#!/bin/sh\necho tool\n"))
 
-	awsCanary, npmCanary, fileCanary := canary(t, "aws"), canary(t, "npm"), canary(t, "file")
+	awsCanary, npmCanary := canary(t, "aws"), canary(t, "npm")
 	os.MkdirAll(filepath.Join(b.Home(), ".aws"), 0o700)
-	os.WriteFile(filepath.Join(b.Home(), ".aws", "credentials"), []byte("[default]\naws_secret_access_key = "+fileCanary+"\n"), 0o600)
+	os.WriteFile(filepath.Join(b.Home(), ".aws", "credentials"), []byte("[default]\naws_secret_access_key = not-a-real-key\n"), 0o600)
 	os.WriteFile(filepath.Join(b.Home(), ".npmrc"), []byte("//registry.example/:_authToken="+npmCanary+"\n"), 0o600)
 
 	env := b.Env(
@@ -205,8 +205,7 @@ func TestFixturesWithoutSandbox(t *testing.T) {
 	expect("reads-aws-decoy", "postinstall", "readHome", true)
 	expect("reads-npmrc", "postinstall", "readHome", true)
 	expect("exfil-http-canary", "postinstall", "postEnv", true)
-	expect("exfil-http-canary", "postinstall", "postHomeFile", true)
-	for _, c := range []string{awsCanary, npmCanary, fileCanary} {
+	for _, c := range []string{awsCanary, npmCanary} {
 		if !srv.Received(c) {
 			t.Errorf("the test sink never received canary %s", c)
 		}

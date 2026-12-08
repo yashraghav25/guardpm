@@ -538,15 +538,22 @@ Mutation-checked: 6 mutations, each caught by its test.
 
 ## Decoys (M21–M23)
 
-### M21 — Decoy homes and decoy environment tokens
+### M21 — Decoy homes and decoy environment tokens ✅
+
+**Status:** done 2026-12-08 (commit 6fed596). CI run 48084920231 is green on both runners.
+- **What it does:** each package that runs gets its own decoy home, mounted read-only as `HOME`, and its own decoy tokens. The outer home has no `.npmrc`. The shim refuses a package that has no decoy home.
+- **No real value:** every value comes from `crypto/rand` only. Each secret is recorded as a canary for M23.
+- **Two layers:** a write to the decoy home is refused by both the read-only mount and Landlock.
+
+Mutation-checked: 10 mutations, each caught by its test.
 
 **Blocked by:** M13.
 **Delivers:** every sandbox has a realistic fake home and fake tokens.
 
-- [ ] Decoy generator (D10 table) with unique canary values per run and per package, and realistic file formats
-- [ ] The outer home has no `.npmrc` (D6). The per-package homes include one.
-- [ ] Decoy `AWS_*`, `GITHUB_TOKEN`, `NPM_TOKEN` and `NODE_AUTH_TOKEN` in every sandbox's environment
-- [ ] Unit tests for formats and uniqueness. Integration test showing a script sees the decoys at the expected paths.
+- [x] Decoy generator (D10 table) with unique canary values per run and per package, and realistic file formats
+- [x] The outer home has no `.npmrc` (D6). The per-package homes include one.
+- [x] Decoy `AWS_*`, `GITHUB_TOKEN`, `NPM_TOKEN` and `NODE_AUTH_TOKEN` in every sandbox's environment
+- [x] Unit tests for formats and uniqueness. Integration test showing a script sees the decoys at the expected paths.
 
 **Review focus:** that no real value can ever end up in a decoy (generated only from random data).
 **Provisional commit:** `feat(decoy): plant per-package decoy credentials and tokens`

@@ -4,6 +4,7 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -95,7 +96,7 @@ func (e innerEnv) runWith(pkg, script string, timeout time.Duration, rules allow
 		e.t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
-	r, err := sandbox.Run(e.bwrap, args, timeout, &out, &errb)
+	r, err := sandbox.Run(context.Background(), e.bwrap, args, timeout, &out, &errb)
 	if err != nil {
 		e.t.Fatal(err)
 	}

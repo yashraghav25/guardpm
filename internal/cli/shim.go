@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -167,7 +168,7 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 	}
 	timeout := time.Duration(plan.ScriptTimeoutSeconds) * time.Second
 	errTail := &tail{max: 64 << 10} // to explain a failure afterwards
-	res, err := sandbox.Run(bwrap, bwargs, timeout, stdout, io.MultiWriter(stderr, errTail))
+	res, err := sandbox.Run(context.Background(), bwrap, bwargs, timeout, stdout, io.MultiWriter(stderr, errTail))
 	if err != nil {
 		return refuseAndRecord("starting %s@%s's sandbox: %v", entry.Name, entry.Version, err)
 	}

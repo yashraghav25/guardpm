@@ -15,6 +15,7 @@ import (
 type Result struct {
 	ExitCode int
 	TimedOut bool // killed at the timeout; ExitCode is then -1
+	Stopped  bool // killed because the caller's context ended (a hard block, M22); ExitCode is then -1
 	Duration time.Duration
 }
 
@@ -22,11 +23,12 @@ type Result struct {
 const killGrace = 2 * time.Second
 
 // Run starts bwrap with args and waits, killing it if it runs longer than
-// timeout. Killing bwrap ends everything inside: --die-with-parent plus the
-// sandbox's own PID namespace take every process with it, detached ones
-// included (verified in M2 P7). An error means bwrap couldn't be started.
-func Run(bwrap string, args []string, timeout time.Duration, stdout, stderr io.Writer) (Result, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+// timeout, or as soon as stop ends (the kill switch, spec D10). Killing
+// bwrap ends everything inside: --die-with-parent plus the sandbox's own PID
+// namespace take every process with it, detached ones included (verified in
+// M2 P7). An error means bwrap couldn't be started.
+func Run(stop context.Context, bwrap string, args []string, timeout time.Duration, stdout, stderr io.Writer) (Result, error) {
+	ctx, cancel := context.WithTimeout(stop, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bwrap, args...)
 	cmd.Env = []string{} // bwrap itself needs nothing; the sandbox gets --setenv only
@@ -38,6 +40,8 @@ func Run(bwrap string, args []string, timeout time.Duration, stdout, stderr io.W
 	r := Result{Duration: time.Since(start)}
 	var exitErr *exec.ExitError
 	switch {
+	case stop.Err() != nil:
+		r.Stopped, r.ExitCode = true, -1
 	case ctx.Err() == context.DeadlineExceeded:
 		r.TimedOut, r.ExitCode = true, -1
 	case err == nil:

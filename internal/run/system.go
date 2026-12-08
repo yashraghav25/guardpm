@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yashraghav25/guardpm/internal/decoy"
 	"github.com/yashraghav25/guardpm/internal/doctor"
 	"github.com/yashraghav25/guardpm/internal/policy"
 	"github.com/yashraghav25/guardpm/internal/proxy"
@@ -80,6 +81,13 @@ func System(dir string) Env {
 		},
 		RemovePackage: func(installPath string) error { return removePackage(dir, installPath) },
 		Network:       func() Network { return newProxy(os.Getenv(TestHostsEnv)) },
+		Watch: func(homes map[string]decoy.Home, alarm func()) (Watcher, error) {
+			w, err := decoy.Watch(homes, alarm)
+			if err != nil {
+				return nil, err // not a nil *decoy.Watcher in an interface
+			}
+			return w, nil
+		},
 	}
 	// doctor has already checked bwrap; with an old one the inner sandboxes
 	// run without --disable-userns and doctor says so (spec D18, U2).
@@ -141,7 +149,7 @@ func removePackage(project, installPath string) error {
 	return os.RemoveAll(pkgDir)
 }
 
-func runOuter(o sandbox.Outer, stdout, stderr io.Writer) (sandbox.Result, error) {
+func runOuter(stop context.Context, o sandbox.Outer, stdout, stderr io.Writer) (sandbox.Result, error) {
 	bwrap, err := exec.LookPath("bwrap")
 	if err != nil {
 		return sandbox.Result{}, errors.New("bubblewrap (bwrap) isn't installed")
@@ -150,7 +158,7 @@ func runOuter(o sandbox.Outer, stdout, stderr io.Writer) (sandbox.Result, error)
 	if err != nil {
 		return sandbox.Result{}, err
 	}
-	return sandbox.Run(bwrap, args, outerTimeout, stdout, stderr)
+	return sandbox.Run(stop, bwrap, args, outerTimeout, stdout, stderr)
 }
 
 // npmRunner runs npm in dir, streaming its output.

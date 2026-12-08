@@ -1,6 +1,7 @@
 package run
 
 import (
+	"context"
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
@@ -59,6 +60,33 @@ type fakeEnv struct {
 	removed []string         // packages removed (D17)
 
 	net fakeNet // the proxy (M19)
+
+	// The decoy watcher (M22). realWatch uses the real inotify one, and
+	// then the run folder isn't snapshot (that would read every decoy).
+	watch     fakeWatch
+	watchErr  error // Watch itself fails
+	realWatch bool
+	// during is what "the scripts" do while the outer sandbox runs.
+	during  func(o sandbox.Outer)
+	stopped bool // the kill switch ended the outer sandbox
+}
+
+// fakeWatch stands in for the decoy watcher: Stop reports the touches a
+// test plants; fire plants one while the sandbox runs and raises the alarm,
+// as the real watcher does for a hard block.
+type fakeWatch struct {
+	homes   map[string]decoy.Home
+	alarm   func()
+	touches []decoy.Touch
+	err     error
+	stops   int
+}
+
+func (w *fakeWatch) Stop() ([]decoy.Touch, error) { w.stops++; return w.touches, w.err }
+
+func (w *fakeWatch) fire(t decoy.Touch) {
+	w.touches = append(w.touches, t)
+	w.alarm()
 }
 
 // fakeNet stands in for the proxy: it records every socket asked for, and
@@ -199,17 +227,33 @@ func (f *fakeEnv) env() Env {
 			return nil
 		},
 		Network: func() Network { return &f.net },
-		Outer: func(o sandbox.Outer, stdout, stderr io.Writer) (sandbox.Result, error) {
+		Watch: func(homes map[string]decoy.Home, alarm func()) (Watcher, error) {
+			if f.realWatch {
+				w, err := decoy.Watch(homes, alarm)
+				if err != nil {
+					return nil, err
+				}
+				return w, nil
+			}
+			if f.watchErr != nil {
+				return nil, f.watchErr
+			}
+			f.watch.homes, f.watch.alarm = homes, alarm
+			return &f.watch, nil
+		},
+		Outer: func(stop context.Context, o sandbox.Outer, stdout, stderr io.Writer) (sandbox.Result, error) {
 			f.outers = append(f.outers, o)
 			f.runDirSeen = map[string][]byte{}
-			filepath.WalkDir(o.RunDir, func(p string, d fs.DirEntry, err error) error {
-				if err == nil {
-					rel, _ := filepath.Rel(o.RunDir, p)
-					data, _ := os.ReadFile(p)
-					f.runDirSeen[rel] = data
-				}
-				return nil
-			})
+			if !f.realWatch {
+				filepath.WalkDir(o.RunDir, func(p string, d fs.DirEntry, err error) error {
+					if err == nil {
+						rel, _ := filepath.Rel(o.RunDir, p)
+						data, _ := os.ReadFile(p)
+						f.runDirSeen[rel] = data
+					}
+					return nil
+				})
+			}
 			if _, err := o.Args(); err != nil {
 				return sandbox.Result{}, err
 			}
@@ -231,6 +275,14 @@ func (f *fakeEnv) env() Env {
 					return sandbox.Result{}, err
 				}
 			}
+			if f.during != nil {
+				f.during(o)
+			}
+			if stop.Err() != nil {
+				// Killed, as sandbox.Run reports it.
+				f.stopped = true
+				return sandbox.Result{Stopped: true, ExitCode: -1}, nil
+			}
 			return f.outerResult, f.outerErr
 		},
 	}
@@ -250,6 +302,9 @@ func (f *fakeEnv) run(t *testing.T) (Outcome, string, string) {
 	o := CI(f.env(), &out, &errb)
 	if entries, _ := os.ReadDir(f.tempDir); len(entries) != 0 {
 		t.Errorf("the run folder wasn't removed: %v", entries)
+	}
+	if f.watch.alarm != nil && f.watch.stops != 1 {
+		t.Errorf("the decoy watcher was stopped %d times, want once", f.watch.stops)
 	}
 	// The M8 review focus: no npm call may ever run package code.
 	for _, c := range f.calls {
@@ -429,7 +484,7 @@ func TestFetchThenRebuildInTheOuterSandbox(t *testing.T) {
 	for _, s := range []string{
 		"fetched 3 packages; no package code ran.",
 		"running the install scripts of 2 packages with `npm rebuild --script-shell=" + sandbox.ShimPath + " --dangerously-allow-all-scripts`",
-		"inside guardpm's outer sandbox (no home folder, no secrets, network only through guardpm's proxy), each package in its own inner sandbox",
+		"inside guardpm's outer sandbox (a decoy home, no secrets, network only through guardpm's proxy), each package in its own inner sandbox",
 		"completeness check passed: 2 install scripts of 2 packages went through guardpm's shim.",
 		"Install scripts ran for 2 packages, each in its own sandbox",
 		"Done.",

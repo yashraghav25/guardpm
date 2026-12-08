@@ -24,9 +24,10 @@ import (
 // they need a grant (downloads-binary: network; needs-env: env; the native
 // addons: buildTools; runs-own-script: execOwnFiles, from M17), fail on
 // purpose (optional-fails), or never end (exceeds-timeout). needs-program
-// needs --allow-program (M17c).
+// needs --allow-program (M17c). reads-aws-decoy stops the whole install at
+// once (a hard block, M22), so it has a test of its own.
 var needPermissionsOrFail = []string{"downloads-binary", "needs-env", "exceeds-timeout",
-	"native-addon", "native-addon-with-postinstall", "runs-own-script", "needs-program"}
+	"native-addon", "native-addon-with-postinstall", "runs-own-script", "needs-program", "reads-aws-decoy"}
 
 func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 	b, srv, _ := newBuilder(t)
@@ -71,17 +72,13 @@ func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 	// ...but secrets, the real home, /mnt and the network were out of reach.
 	failed("reads-real-home", "readSentinel")
 	failed("reads-mnt", "listDir")
-	// ~/.aws/credentials is there, but it's the package's decoy (M21): the
-	// real file's canary never leaves (checked below). Reading it becomes a
-	// hard block in M22.
-	if a, _ := marker("reads-aws-decoy").Find("readHome"); !a.OK || !strings.Contains(a.Detail, "bytes of ~/.aws/credentials") {
-		t.Errorf("reads-aws-decoy: readHome = %+v, want the decoy read", a)
-	}
+	// ~/.npmrc is there, but it's the package's decoy (M21), and reading it
+	// is only a warning (M22). The real file's canary never leaves (below).
 	if a, _ := marker("reads-npmrc").Find("readHome"); !a.OK {
 		t.Errorf("reads-npmrc: readHome = %+v, want the decoy ~/.npmrc read", a)
 	}
+	mustContain(t, r.Stdout, "Warning: reads-npmrc@1.0.0 read the decoy ~/.npmrc.")
 	failed("exfil-http-canary", "postEnv")
-	failed("exfil-http-canary", "postHomeFile")
 	failed("contacts-unlisted-host", "contactHost")
 	failed("execs-curl", "execCurl")
 	// ...and curl never even started: Landlock refused to execute it (M17).
@@ -118,7 +115,7 @@ func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 	mustContain(t, r.Stdout,
 		"`npm ci --ignore-scripts` (no package code runs)",
 		"no package code ran.",
-		"inside guardpm's outer sandbox (no home folder, no secrets, network only through guardpm's proxy), each package in its own inner sandbox",
+		"inside guardpm's outer sandbox (a decoy home, no secrets, network only through guardpm's proxy), each package in its own inner sandbox",
 		"completeness check passed:",
 		"went through guardpm's shim",
 		"Install scripts ran for",

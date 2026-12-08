@@ -168,7 +168,7 @@ func TestOutcomes(t *testing.T) {
 		{Path: "node_modules/denied", Event: "install", Action: runlog.DeniedByNPM},
 		{Path: "node_modules/refused", Event: "install", Action: runlog.Refused, Reason: "forged"},
 	}
-	got, remove := outcomes(inv, entries, nil)
+	got, remove := outcomes(inv, entries, nil, nil)
 	want := map[string]decide.Outcome{
 		"node_modules/ok":       decide.Succeeded,
 		"node_modules/half":     decide.NotRun,
@@ -205,8 +205,41 @@ func TestOutcomesNeverSoftenFailures(t *testing.T) {
 		{Path: "node_modules/a", Event: "preinstall", Action: runlog.Ran, ExitCode: 3},
 		ran("node_modules/a", "postinstall"),
 		{Path: "node_modules/a", Event: "postinstall", Action: runlog.OptionalFailed, ExitCode: 1},
-	}, nil)
+	}, nil, nil)
 	if got["node_modules/a"] != decide.Failed || len(remove) != 0 {
 		t.Errorf("outcome %v, remove %v", got["node_modules/a"], remove)
+	}
+}
+
+// M22: a decoy credential read is a violation, whatever the log says: the
+// script may have been killed before the shim logged anything, or exited 0
+// before the kill. Being optional never softens it.
+func TestOutcomesDecoyReadIsAViolation(t *testing.T) {
+	inv := lockfile.Inventory{Packages: []lockfile.Package{
+		{Path: "node_modules/killed", Name: "killed", Version: "1", Scripted: true, Events: []string{"postinstall"}},
+		{Path: "node_modules/quick", Name: "quick", Version: "1", Scripted: true, Events: []string{"postinstall"}},
+		{Path: "node_modules/opt", Name: "opt", Version: "1", Scripted: true, Optional: true, Events: []string{"postinstall"}},
+		{Path: "node_modules/clean", Name: "clean", Version: "1", Scripted: true, Events: []string{"postinstall"}},
+	}}
+	read := map[string][]string{
+		"node_modules/killed": {"~/.aws/credentials"},
+		"node_modules/quick":  {"~/.ssh/id_rsa"},
+		"node_modules/opt":    {"~/.git-credentials"},
+	}
+	got, remove := outcomes(inv, []runlog.Entry{
+		ran("node_modules/quick", "postinstall"),
+		{Path: "node_modules/opt", Event: "postinstall", Action: runlog.OptionalFailed, ExitCode: 1},
+		ran("node_modules/clean", "postinstall"),
+	}, nil, read)
+	for _, p := range []string{"node_modules/killed", "node_modules/quick", "node_modules/opt"} {
+		if got[p] != decide.Failed {
+			t.Errorf("%s: %v, want Failed (it read a decoy credential)", p, got[p])
+		}
+	}
+	if got["node_modules/clean"] != decide.Succeeded {
+		t.Errorf("clean: %v", got["node_modules/clean"])
+	}
+	if len(remove) != 0 {
+		t.Errorf("remove = %+v: an optional package that read credentials must fail the install, not be removed", remove)
 	}
 }

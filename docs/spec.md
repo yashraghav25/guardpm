@@ -443,6 +443,17 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 
 **Hard block means:** guardpm kills the outer sandbox immediately (which ends every script), marks the package as `violation`, fails the install, and lists the decoy files the package touched. Because the decoys contain nothing real, it doesn't matter that detection happens a moment after the read.
 
+**As built (M22):**
+- **What's watched:** every folder of every decoy home (the outer one and each package's), for opens only. Reading needs an open. The kernel queues the event inside the `open()` call itself, before the script gets its file descriptor back.
+- **What each event means:** a credential file is a hard block; `~/.npmrc` is a warning; opening a decoy folder itself (a listing) is a note. Opens of anything else are ignored, such as files npm creates in the outer home, which sits in the writable run folder.
+- **Attribution:** each package's home is mounted only in its own inner sandbox, so an open there is that package's. The outer sandbox can see every home, but only through the run folder, and only a script that got around the shim would look there (D11).
+- **The kill switch:** a hard block cancels the outer sandbox at once (bwrap is killed, and its PID namespace takes everything with it). Packages killed before the shim could log them still get the violation.
+- **The race (M22 review focus):** the watcher stops only once the outer sandbox is gone, and its last step reads whatever is still queued. A read just before npm exited still counts, even if npm exited 0 before the alarm.
+- **Fail closed:** the install is stopped, with nothing written, if the watcher can't vouch for every read: its queue overflowed, a watched folder disappeared, or it couldn't start.
+- **Outer sandbox:** a credential read from the outer sandbox can only come from a script that got around the shim. Nothing of that run is trusted, and nothing is written.
+- **Optional dependencies:** being optional never softens a violation (D17). The package isn't removed, and the install fails.
+- **Known limit:** another process of the same user (or root) opening a file under guardpm's private run folder during the run would be taken for a read. The folder is 0700 and exists only for the run.
+
 ### D11. Completeness check
 
 - The shim appends one line per invocation (package path, lifecycle event, action, start, exit code) to the run log, using atomic append-only writes. M1 observed npm running up to 10 scripts at once, in event phases (all `preinstall`, then all `install`, then all `postinstall`), with no ordering by dependency within a phase. guardpm keeps npm's default parallel mode and inherits that ordering unchanged.

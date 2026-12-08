@@ -64,7 +64,7 @@ func TestPolicyOutcomes(t *testing.T) {
 		{name: "npm stopped part-way: what passed is pinned, the rest didn't run",
 			pkgs:   []pkgSpec{{name: "a", version: "1.0.0"}, {name: "b", version: "1.0.0"}, {name: "c", version: "1.0.0"}},
 			failed: []string{"b"}, notRun: []string{"c"}, npmExit: 1,
-			want: Incomplete, stdout: []string{"needs approval", "c@1.0.0", "its install scripts didn't run (npm stopped first)", "stopped part-way"},
+			want: Incomplete, stdout: []string{"needs approval", "c@1.0.0", "its install scripts didn't run or didn't finish (the install stopped first)", "stopped part-way"},
 			stderr: []string{"`npm rebuild` exited with 1"},
 			pins:   map[string][]policy.Pin{"a": {pin("a", "1.0.0")}}},
 		{name: "an optional package npm didn't install here: not expected, its pin kept",

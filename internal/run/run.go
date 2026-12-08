@@ -10,11 +10,13 @@
 package run
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -78,7 +80,11 @@ type Env struct {
 	TempDir string
 	// Outer runs the outer sandbox and waits for it. When its command (npm)
 	// exits, bwrap exits and every process inside dies with it (spec D6).
-	Outer func(o sandbox.Outer, stdout, stderr io.Writer) (sandbox.Result, error)
+	// When stop ends, it kills the sandbox at once (the kill switch, D10).
+	Outer func(stop context.Context, o sandbox.Outer, stdout, stderr io.Writer) (sandbox.Result, error)
+	// Watch watches the run's decoy homes, by owner, from the host (spec D10,
+	// M22), calling alarm on a hard block (decoy.Watch).
+	Watch func(homes map[string]decoy.Home, alarm func()) (Watcher, error)
 
 	// FrozenPolicy: any change the run would make to guardpm.policy.json
 	// fails the install instead, and the file is left alone (spec D5).
@@ -101,8 +107,15 @@ type Network interface {
 	Close() error
 }
 
-// outerSocketID names the outer sandbox's socket in the proxy's log. An
-// install path always starts with node_modules/, so it can't clash.
+// Watcher is the decoy watcher as a run uses it (*decoy.Watcher). Stop is
+// called once the sandbox is gone, and returns every touch (M22).
+type Watcher interface {
+	Stop() ([]decoy.Touch, error)
+}
+
+// outerSocketID names the outer sandbox in the proxy's log and its decoy
+// home in the watcher's. An install path always starts with node_modules/,
+// so it can't clash.
 const outerSocketID = "outer"
 
 // maxSocketPath is the longest Unix socket path Linux takes (sun_path is
@@ -249,7 +262,7 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	toRun := running(inv)
 	if len(toRun) == 0 {
 		// Nothing runs, but pins of packages no longer installed still go.
-		return e.settle(stdout, stderr, inv, pol, decisions, nil, nil, nil, false, "\nNo dependency install scripts need to run.")
+		return e.settle(stdout, stderr, inv, pol, decisions, nil, evidence{}, false, "\nNo dependency install scripts need to run.")
 	}
 
 	// ---- phase 3: run install scripts with npm rebuild, inside the outer
@@ -273,6 +286,24 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	if err != nil {
 		return fail("planting the decoy credentials: %v", err)
 	}
+	// The kill switch (D10, M22): opening a decoy credential, in any
+	// sandbox, stops the outer sandbox at once, and every script with it.
+	stop, kill := context.WithCancel(context.Background())
+	defer kill()
+	watched := map[string]decoy.Home{outerSocketID: outerHome}
+	for p, h := range homes {
+		watched[p] = h
+	}
+	watch, err := e.Watch(watched, kill)
+	if err != nil {
+		return fail("watching the decoy credentials: %v", err)
+	}
+	watching := true
+	defer func() {
+		if watching {
+			watch.Stop()
+		}
+	}()
 	// The network: the proxy on the host, one socket per package (D8).
 	netw := e.Network()
 	netClosed := false
@@ -311,27 +342,50 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 		Env:         outerEnv,
 		Command:     RebuildCommand,
 	}
-	say("running the install scripts of %s with `%s` inside guardpm's outer sandbox (no home folder, no secrets, network only through guardpm's proxy), each package in its own inner sandbox",
+	say("running the install scripts of %s with `%s` inside guardpm's outer sandbox (a decoy home, no secrets, network only through guardpm's proxy), each package in its own inner sandbox",
 		plural(len(toRun), "package"), strings.Join(RebuildCommand, " "))
-	res, err := e.Outer(outer, stdout, stderr)
-	// The sandbox is gone: nothing can use the proxy any more, so its log is
-	// complete.
+	res, err := e.Outer(stop, outer, stdout, stderr)
+	// The sandbox is gone: nothing can open a decoy or use the proxy any
+	// more, so both logs are complete. Stop reads the watcher's last events:
+	// a decoy read just before npm exited still counts (M22 review focus).
+	touches, watchErr := watch.Stop()
+	watching = false
 	netw.Close()
 	netClosed = true
 	contacted := deniedByPath(netw.Events())
 	if hosts := contacted[outerSocketID]; len(hosts) > 0 {
 		fmt.Fprintf(stderr, "guardpm ci: warning: npm itself (in the outer sandbox) tried to contact %s, which no package is allowed\n", strings.Join(hosts, ", "))
 	}
-	switch {
-	case err != nil:
+	if err != nil {
 		return fail("couldn't start the outer sandbox: %v", err)
-	case res.TimedOut:
+	}
+	// Hard blocks (D10): whatever else happened, they fail the install.
+	if watchErr != nil {
+		fmt.Fprintf(stderr, "guardpm ci: hard block: guardpm's decoy watcher failed (%v), so it can't vouch that no script read the decoy credentials. The install was stopped, and nothing was changed.\n", watchErr)
+		return Incomplete
+	}
+	seen := groupTouches(touches)
+	if files := seen.read[outerSocketID]; len(files) > 0 {
+		// Only npm runs there, and npm never reads these: a script got
+		// around the shim. Nothing in this run can be vouched for.
+		fmt.Fprintf(stderr, "guardpm ci: hard block: something in the outer sandbox (npm itself, or a script that got around guardpm's shim) read the decoy credentials %s. No result of this run can be trusted, so the install was stopped and nothing was changed (spec D10).\n",
+			strings.Join(files, ", "))
+		return Incomplete
+	}
+	for _, p := range slices.Sorted(maps.Keys(seen.read)) {
+		fmt.Fprintf(stderr, "guardpm ci: hard block: %s read the decoy credentials %s, so guardpm stopped the whole install at once (spec D10).\n",
+			ownerLabel(inv, p), strings.Join(seen.read[p], ", "))
+	}
+	if res.TimedOut {
 		// Nothing about this run can be vouched for: no policy changes.
 		fmt.Fprintf(stderr, "guardpm ci: install scripts were stopped after %s; everything inside the sandbox was killed.\n", res.Duration.Round(time.Second))
 		return Incomplete
 	}
-	npmFailed := res.ExitCode != 0
-	if npmFailed {
+	npmFailed := res.ExitCode != 0 || res.Stopped
+	switch {
+	case res.Stopped:
+		fmt.Fprintln(stderr, "guardpm ci: `npm rebuild` was killed with everything in its sandbox, so scripts that hadn't finished never will.")
+	case npmFailed:
 		fmt.Fprintf(stderr, "guardpm ci: install scripts failed: `npm rebuild` exited with %d (see npm's output above). The sandbox and everything in it were stopped.\n", res.ExitCode)
 	}
 
@@ -359,7 +413,7 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 
 	// ---- outcomes: optional packages whose scripts failed are removed, as
 	// npm ci would (D17); then the policy follows the results (D5). ----
-	outs, remove := outcomes(inv, entries, contacted)
+	outs, remove := outcomes(inv, entries, contacted, seen.read)
 	for _, p := range remove {
 		if err := e.RemovePackage(p.Path); err != nil {
 			return fail("removing the optional package %s: %v", label(p), err)
@@ -372,7 +426,47 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 			"\nInstall scripts ran for %s, each in its own sandbox: only its own folder writable, only the programs and\nhosts its permissions allow, no secrets. Environment grants take effect from milestone M20.",
 			plural(len(toRun), "package"))
 	}
-	return e.settle(stdout, stderr, inv, pol, decisions, outs, triedByPath(entries), contacted, npmFailed, summary)
+	ev := evidence{tried: triedByPath(entries), contacted: contacted, touches: seen}
+	return e.settle(stdout, stderr, inv, pol, decisions, outs, ev, npmFailed, summary)
+}
+
+// evidence is what a run saw each package do, by install path: what
+// Landlock refused to execute (from the shim's log), the hosts the proxy
+// refused, and the decoys it touched (the proxy's and the watcher's logs
+// live on the host, out of every sandbox's reach).
+type evidence struct {
+	tried, contacted map[string][]string
+	touches
+}
+
+// touches are the watcher's touches by owner, as ~/ paths: credentials read
+// (hard blocks), ~/.npmrc read (warnings), and decoy folders listed (notes).
+type touches struct {
+	read, warned, listed map[string][]string
+}
+
+func groupTouches(all []decoy.Touch) touches {
+	t := touches{read: map[string][]string{}, warned: map[string][]string{}, listed: map[string][]string{}}
+	for _, touch := range all {
+		m := map[decoy.Tier]map[string][]string{decoy.HardBlock: t.read, decoy.Warn: t.warned, decoy.Listed: t.listed}[touch.Tier]
+		if m != nil && !slices.Contains(m[touch.Owner], touch.Path()) {
+			m[touch.Owner] = append(m[touch.Owner], touch.Path())
+		}
+	}
+	return t
+}
+
+// ownerLabel names a decoy home's owner for the report.
+func ownerLabel(inv lockfile.Inventory, owner string) string {
+	if owner == outerSocketID {
+		return "npm itself (in the outer sandbox)"
+	}
+	for _, p := range inv.Scripted() {
+		if p.Path == owner {
+			return p.Name + "@" + p.Version
+		}
+	}
+	return owner
 }
 
 // triedByPath collects what each package's failed scripts tried to execute
@@ -396,7 +490,7 @@ func triedByPath(entries []runlog.Entry) map[string][]string {
 // before writing, policy.Widens double-checks that no package's permissions
 // grew (M15 review focus).
 func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *policy.Policy,
-	plan decide.Plan, outs map[string]decide.Outcome, tried, contacted map[string][]string, failed bool, summary string) Outcome {
+	plan decide.Plan, outs map[string]decide.Outcome, ev evidence, failed bool, summary string) Outcome {
 	applied := decide.Apply(plan, pol, outs)
 	blocked := failed
 	byPath := map[string]lockfile.Package{}
@@ -414,7 +508,7 @@ func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *polic
 			!slices.Contains(downloadAndRun, p.Name) {
 			downloadAndRun = append(downloadAndRun, p.Name)
 		}
-		line, stops := describe(res, p, outs[p.Path], tried[p.Path], contacted[p.Path])
+		line, stops := describe(res, p, outs[p.Path], ev.tried[p.Path], ev.contacted[p.Path], ev.read[p.Path])
 		if line != "" {
 			lines = append(lines, line)
 		}
@@ -433,6 +527,15 @@ func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *polic
 	}
 	for _, name := range downloadAndRun {
 		fmt.Fprintf(stdout, "\nWarning: %s may both reach the network and run files from its own folder: together, that lets it download a program and run it (spec D7).\n", name)
+	}
+	// Decoys touched without a hard block (D10): recorded, never blocking.
+	for _, owner := range slices.Sorted(maps.Keys(ev.warned)) {
+		fmt.Fprintf(stdout, "\nWarning: %s read the decoy %s. That's npm's config, which tools that run npm read legitimately, so it isn't blocked (spec D10).\n",
+			ownerLabel(inv, owner), strings.Join(ev.warned[owner], ", "))
+	}
+	for _, owner := range slices.Sorted(maps.Keys(ev.listed)) {
+		fmt.Fprintf(stdout, "\nNote: %s listed the decoy folder %s (informational, spec D10).\n",
+			ownerLabel(inv, owner), strings.Join(ev.listed[owner], ", "))
 	}
 
 	if applied.Changed() {
@@ -462,7 +565,7 @@ func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *polic
 // describe is one package's line in the results, and whether its verdict
 // fails the install. A package that succeeded with nothing to change is
 // left out.
-func describe(res decide.Result, p lockfile.Package, o decide.Outcome, tried, contacted []string) (string, bool) {
+func describe(res decide.Result, p lockfile.Package, o decide.Outcome, tried, contacted, read []string) (string, bool) {
 	d := res.Decision
 	name := fmt.Sprintf("%-32s", d.Package.Name+"@"+d.Package.Version)
 	// Programs Landlock refused to run (spec D7) and hosts the proxy refused
@@ -477,6 +580,12 @@ func describe(res decide.Result, p lockfile.Package, o decide.Outcome, tried, co
 	why := ""
 	if len(reasons) > 0 {
 		why = " (" + strings.Join(reasons, "; ") + ")"
+	}
+	if len(read) > 0 {
+		// A hard block (D10), whatever its status and even if optional: no
+		// permission allows reading credentials, so nothing is pinned.
+		return name + d.Describe() + "; violation: it read the decoy credentials " + strings.Join(read, ", ") + why +
+			" → blocked (no permission allows this)", true
 	}
 	from := ""
 	if len(d.ApprovedPins) > 0 {
@@ -506,7 +615,7 @@ func describe(res decide.Result, p lockfile.Package, o decide.Outcome, tried, co
 	case decide.VerdictBlocked:
 		return name + "approved; its install scripts failed" + why + " → blocked" + removed, stops
 	case decide.VerdictNotRun:
-		return name + d.Describe() + "; its install scripts didn't run (npm stopped first)", true
+		return name + d.Describe() + "; its install scripts didn't run or didn't finish (the install stopped first)", true
 	}
 	return "", false
 }

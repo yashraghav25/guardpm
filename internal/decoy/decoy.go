@@ -26,6 +26,7 @@ type Tier int
 const (
 	HardBlock Tier = iota // credentials no install script has a reason to read
 	Warn                  // ~/.npmrc: legitimate tools read npm's config
+	Listed                // a decoy folder was listed, nothing read: informational (Touch only)
 )
 
 // File is one planted decoy file.
