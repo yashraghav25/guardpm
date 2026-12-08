@@ -157,7 +157,7 @@ func TestEveryProblemIsReportedAtOnce(t *testing.T) {
 }
 
 func TestValidHost(t *testing.T) {
-	for _, ok := range []string{"github.com", "objects.githubusercontent.com", "registry.npmjs.org", "localhost", "a-b.c-d.example", "10.0.0.1", "downloads.guardpm.test"} {
+	for _, ok := range []string{"github.com", "objects.githubusercontent.com", "registry.npmjs.org", "localhost", "a-b.c-d.example", "downloads.guardpm.test", "1password.com", "x.0x1.example"} {
 		if err := ValidHost(ok); err != nil {
 			t.Errorf("ValidHost(%q) = %v, want ok", ok, err)
 		}
@@ -169,6 +169,10 @@ func TestValidHost(t *testing.T) {
 		"github.com:443":                  "port",
 		"github.com/x":                    "path",
 		"[::1]":                           "brackets",
+		"10.0.0.1":                        "IP address", // the proxy never matches addresses (M18)
+		"2130706433":                      "IP address",
+		"0x7f.1":                          "IP address",
+		"a.0x7f":                          "IP address",
 		"GitHub.com":                      "lowercase",
 		"github.com.":                     "trailing dot",
 		"-bad.com":                        "valid hostname",

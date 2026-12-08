@@ -440,24 +440,32 @@ Mutation-checked: 15 mutations, each caught by its test. The narrow default list
 **Review focus:** that nothing on the list can reach the network, run code that node couldn't, or gain privileges.
 **Provisional commit:** `feat(sandbox): allow harmless system tools under deny-all`
 
-### M17c — Per-package program grants (`--allow-program`)
+### M17c — Per-package program grants (`--allow-program`) ✅
+
+**Status:** done 2026-12-08 (commit 38a89ff). CI run 48025728136 is green on both runners.
+- **End to end:** `needs-program` (runs `nl`) is blocked under deny-all with the `--allow-program nl` hint, then passes after `approve`. On the real machine, `approve` refuses curl, bash, `python3.12`, `nc.openbsd`, gcc, sudo, cat and a path, and a hand-edited `curl` grant stops `guardpm ci` with the exact field named.
+- **Found along the way:**
+  - the first name pattern let named variants such as `nc.openbsd` through (now covered)
+  - `whoami` can't run in the sandbox because there's no passwd entry, hence `nl`
+
+Mutation-checked: 13 mutations, each caught by its test.
 
 *Added during M17 (2026-12-08), at the user's request.* For the rare script that needs a system tool beyond the default list, a package can be granted it by name, recorded in the policy and reviewed like any other grant.
 
 **Blocked by:** M17b.
 **Delivers:** `guardpm approve foo --allow-program NAME` lets that one package run that one program.
 
-- [ ] Policy: a new `permissions.programs` list of program **names** (no paths), written canonically like the other permissions. An automatic change can't add one, and `policy.Widens` covers it.
-- [ ] `approve <name> --allow-program NAME` (repeatable). Refused with a reason:
+- [x] Policy: a new `permissions.programs` list of program **names** (no paths), written canonically like the other permissions. An automatic change can't add one, and `policy.Widens` covers it.
+- [x] `approve <name> --allow-program NAME` (repeatable). Refused with a reason:
   - a path or anything that isn't a plain name
   - network tools (`curl`, `wget`, `nc`, `ssh`, `scp`, `rsync`, …)
   - shells and interpreters other than `sh` and `node` (`bash`, `zsh`, `python*`, `perl`, `ruby`, …)
   - compilers and build tools: those come only through `--build-tools`
   - privilege tools (`sudo`, `su`, `doas`, `pkexec`)
   - names already on the default list
-- [ ] At run time the names resolve like the default list (node's folder and the system folders only, real paths, plus each binary's ELF loader). A name that resolves to a setuid or setgid file is refused, and the script doesn't run. A name that isn't installed is reported, not fatal.
-- [ ] The report's "tried to execute" hint suggests `--allow-program NAME` for a program that could be granted, and says plainly when one can't be.
-- [ ] Tests: a fixture whose script runs a tool outside the default list fails, and passes after `approve --allow-program`. Every refused category is refused by `approve`, and a hand-edited policy naming a refused program is rejected when guardpm loads it.
+- [x] At run time the names resolve like the default list (node's folder and the system folders only, real paths, plus each binary's ELF loader). A name that resolves to a setuid or setgid file is refused, and the script doesn't run. A name that isn't installed is reported, not fatal.
+- [x] The report's "tried to execute" hint suggests `--allow-program NAME` for a program that could be granted, and says plainly when one can't be.
+- [x] Tests: a fixture whose script runs a tool outside the default list fails, and passes after `approve --allow-program`. Every refused category is refused by `approve`, and a hand-edited policy naming a refused program is rejected when guardpm loads it.
 
 **Review focus:** the refusal list and its enforcement at both ends (`approve` and the policy loader). A program name must never become a way to run a network tool, another interpreter or anything privileged.
 **Provisional commit:** `feat(approve): grant individual programs per package`

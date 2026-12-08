@@ -75,6 +75,13 @@ func ValidHost(h string) error {
 			return fmt.Errorf("%q isn't a valid hostname (bad part %q)", h, label)
 		}
 	}
+	// The proxy never matches an address, nor a name some resolvers read as
+	// one (a last label that's a number: 2130706433, 10.0.0.1, 0x7f.1), so
+	// such a grant could never work (spec D8, M18).
+	last := h[strings.LastIndex(h, ".")+1:]
+	if strings.HasPrefix(last, "0x") || strings.Trim(last, "0123456789") == "" {
+		return fmt.Errorf("%q is (or looks like) an IP address; grant the hostname the package uses", h)
+	}
 	return nil
 }
 

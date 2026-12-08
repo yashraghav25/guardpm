@@ -363,6 +363,24 @@ The shim starts the inner sandbox. It's a nested bwrap, followed by guardpm's in
 
 Known limitation: the outer socket's union allowlist means any process inside the outer sandbox can reach any host that *some* package is allowed. See D3, "Accepted cost".
 
+**Matching rules, as built in M18** (`internal/proxy`):
+- **Hostnames:**
+  - Lowercased, and one trailing dot is ignored (`GitHub.COM.` is `github.com`).
+  - Then exact match against the allowlist: no wildcards, no parent or child domains.
+  - Anything that isn't a hostname the policy could have granted is refused, including non-ASCII names (IDNs must arrive as punycode) and percent-escapes.
+- **IP addresses:**
+  - IP literals never match, and neither do names whose last label is a number (`2130706433`, `0177.0.0.1`, `0x7f.1`), which some resolvers read as addresses.
+  - `approve` refuses such grants too, since they could never be used.
+- **Ports:** any port 1–65535 on an allowed host is accepted, because grants name hosts, not ports. Ports must be plain digits.
+- **DNS:** resolved by the proxy, and only **after** the allowlist check, so a denied name never reaches DNS (where the query itself could carry data out).
+- **CONNECT:** after `200 Connection Established`, bytes pass both ways untouched. Anything the client sent along with the CONNECT head belongs to the tunnel.
+- **Plain HTTP:**
+  - Only the full-URL form (`GET http://host/path`) is accepted, `http://` only; HTTPS must use CONNECT.
+  - The request is sent on in origin form, one request per connection, with the proxy and hop-by-hop headers removed and no `User-Agent` added.
+  - The `Host` sent upstream is always the URL's host, whatever the client's header says, so a lying header can't reach another site on the same server.
+- **Errors:** malformed requests get 400, denied hosts 403 (naming the `approve --net` that would allow it), and unreachable allowed hosts 502.
+- **Sockets:** each is owner-only (0600). A client has 30 s to send its request head, and closing the proxy ends every open tunnel.
+
 ### D9. Environment variables
 
 Every inner sandbox starts from an **empty environment** (`--clearenv`). It then gets only:
