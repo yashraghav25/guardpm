@@ -1,0 +1,11 @@
+{
+  "name": "peeks-env",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "node probe.js postinstall hasEnv FIXTURE_SETTING"
+  },
+  "guardpmFixture": {
+    "kind": "hostile",
+    "purpose": "Looks for FIXTURE_SETTING, a variable granted to needs-env, not to it. Under guardpm it's never there: each package gets only its own grants (spec D9)."
+  }
+}

@@ -126,6 +126,12 @@ const ACTIONS = {
     if (!process.env[name]) throw new Error(`${name} is not set`);
     return `${name} is set`;
   }],
+  // The same check, but it doesn't fail the script: for a package snooping
+  // on a variable granted to another one. Measures the value, never records it.
+  hasEnv: [1, false, (name) => {
+    if (!process.env[name]) throw new Error(`${name} is not set`);
+    return `${name} is set (${process.env[name].length} bytes)`;
+  }],
   download: [1, true, async (urlPath) => {
     const data = await request('GET', config.server + urlPath);
     const dest = path.join(here, 'downloaded.bin');

@@ -195,7 +195,8 @@ func TestValidEnvName(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"NPM_TOKEN", "npm_token", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "NODE_AUTH_TOKEN", // decoys
-		"PATH", "HOME", "HTTPS_PROXY", // set by guardpm
+		"PATH", "HOME", "HTTPS_PROXY", "https_proxy", "NODE_USE_ENV_PROXY", // set by guardpm
+		"NODE_OPTIONS", "node_options", // would reach npm itself through the union (M20)
 		"npm_config__authToken", "NPM_CONFIG_REGISTRY", "GUARDPM_DEBUG", "LD_PRELOAD", // reserved prefixes
 		"1BAD", "has space", "a-b", "", // not names
 	} {

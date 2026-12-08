@@ -490,16 +490,28 @@ Mutation-checked: 14 mutations, each caught by its test.
 **Review focus:** hostname parsing and matching edge cases (case, trailing dot, IP literals, ports).
 **Provisional commit:** `feat(proxy): add per-package allowlisting HTTP/CONNECT proxy`
 
-### M19 — Network in the sandboxes and `--net` grants
+### M19 — Network in the sandboxes and `--net` grants ✅
+
+**Status:** done 2026-12-08 (commit a2a9304). CI run 48070793632 is green on both runners.
+- **What it does:** every package that runs gets its own proxy socket, even without grants. The socket is mounted alone into its sandbox, and `__forward` relays `127.0.0.1:3128` to it. A refused connection is a violation even when the script exits 0.
+- **End to end:**
+  - `downloads-binary` passes after `approve --net`
+  - the unlisted host stays blocked
+  - one package's grant doesn't help another (no canary leaked)
+  - the quiet A9 upgrade is "needs new permissions"
+  - a sandbox sees only its own socket
+- **Found along the way:** with `NODE_USE_ENV_PROXY=1`, Node's own HTTP client uses the proxy. The probe's hand-built proxy request was rejected by Node, so its attempt never reached the proxy; the main test caught that.
+
+Mutation-checked: two test gaps were found and closed, and all mutations are now caught.
 
 **Blocked by:** M16, M18.
 **Delivers:** packages can reach exactly their approved hosts.
 
-- [ ] Per-package sockets created on the host, plus the outer socket with the union allowlist. The shim bind-mounts only its own package's socket.
-- [ ] `__forward` loopback forwarder inside each sandbox, and the proxy environment variables (D8)
-- [ ] Denied hosts collected per package for the report
-- [ ] End-to-end tests: `downloads-binary` fails, the report shows the host it tried, then it passes after `approve --net`; `contacts-unlisted-host` stays blocked
-- [ ] A **denied connection trips a rule** (spec D5) even when the script ignores the error and exits 0: a `changed` package that quietly tries a new host is "needs new permissions", not re-pinned. End-to-end test with a non-strict variant of the upgrade pair (benchmark A9). *Added in M15: until the proxy exists, such an attempt is invisible, so M15's upgrade fixture fails loudly instead.*
+- [x] Per-package sockets created on the host, plus the outer socket with the union allowlist. The shim bind-mounts only its own package's socket.
+- [x] `__forward` loopback forwarder inside each sandbox, and the proxy environment variables (D8)
+- [x] Denied hosts collected per package for the report
+- [x] End-to-end tests: `downloads-binary` fails, the report shows the host it tried, then it passes after `approve --net`; `contacts-unlisted-host` stays blocked
+- [x] A **denied connection trips a rule** (spec D5) even when the script ignores the error and exits 0: a `changed` package that quietly tries a new host is "needs new permissions", not re-pinned. End-to-end test with a non-strict variant of the upgrade pair (benchmark A9). *Added in M15: until the proxy exists, such an attempt is invisible, so M15's upgrade fixture fails loudly instead.*
 
 **Review focus:** that no sandbox ever gets a socket other than its own.
 **Provisional commit:** `feat(net): route sandbox traffic through the filtering proxy`

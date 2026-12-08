@@ -96,6 +96,11 @@ var reservedEnv = []string{
 	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
 	"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
 	"GITHUB_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN",
+	// Set by the sandbox for the proxy (M19).
+	"NODE_USE_ENV_PROXY",
+	// Every grant also reaches npm in the outer sandbox (the union, D9), so
+	// this would change how npm itself runs, not just one package (M20).
+	"NODE_OPTIONS",
 }
 
 var reservedEnvPrefixes = []string{"NPM_", "GUARDPM_", "LD_"}

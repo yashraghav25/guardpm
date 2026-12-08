@@ -876,3 +876,45 @@ func TestNpmNoScriptsOverridesTheUsersEnvironment(t *testing.T) {
 		t.Errorf("args = %v", args)
 	}
 }
+
+// M20 review focus: the union of the granted variables, and nothing else of
+// guardpm's environment, reaches the outer sandbox; an unset grant warns.
+func TestGrantedVariablesReachTheOuterSandbox(t *testing.T) {
+	f := newFake()
+	f.environ = append(f.environ, "A_TOKEN=a-value", "B_SETTING=b-value", "UNGRANTED_SECRET=nope")
+	pol := approved("a", "1.0.0", policy.Permissions{Env: []string{"A_TOKEN"}})
+	pol.AddPin("b", policy.Pin{Version: "1.0.0", Integrity: sri("b@1.0.0")})
+	pol.Grant("b", policy.Permissions{Env: []string{"B_SETTING", "B_MISSING"}})
+	f.project(pol, pkgSpec{name: "a", version: "1.0.0"}, pkgSpec{name: "b", version: "1.0.0"})
+	o, _, errOut := f.run(t)
+	if o != OK {
+		t.Fatalf("outcome %v\n%s", o, errOut)
+	}
+	env := f.outers[0].Env
+	if env["A_TOKEN"] != "a-value" || env["B_SETTING"] != "b-value" {
+		t.Errorf("outer env = %v, want both grants", env)
+	}
+	for _, k := range []string{"UNGRANTED_SECRET", "B_MISSING", "PATH", "HOME"} {
+		if _, ok := env[k]; ok {
+			t.Errorf("%s reached the outer sandbox", k)
+		}
+	}
+	if !strings.Contains(errOut, "warning: B_MISSING is granted to b, but it isn't set in guardpm's environment") {
+		t.Errorf("stderr:\n%s", errOut)
+	}
+	// The plan tells each package's shim which names are its own.
+	for _, p := range seenPlan(t, f).Packages {
+		want := map[string][]string{"node_modules/a": {"A_TOKEN"}, "node_modules/b": {"B_MISSING", "B_SETTING"}}[p.Path]
+		if !slices.Equal(p.Permissions.Env, want) {
+			t.Errorf("%s: plan env %v, want %v", p.Path, p.Permissions.Env, want)
+		}
+	}
+}
+
+func TestGrantedEnv(t *testing.T) {
+	env := map[string]string{"npm_config_cache": "/c"}
+	missing := grantedEnv(env, []string{"X=1", "X=2", "Y=", "Z=3"}, []string{"X", "Y", "W"})
+	if env["X"] != "2" || env["Y"] != "" || len(env) != 3 || !slices.Equal(missing, []string{"W"}) {
+		t.Errorf("env %v, missing %v", env, missing)
+	}
+}

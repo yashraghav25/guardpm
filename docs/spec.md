@@ -406,6 +406,14 @@ Every inner sandbox starts from an **empty environment** (`--clearenv`). It then
 
 The outer sandbox follows the same rule, using the union of all `permissions.env` names.
 
+**As built in M20:**
+- **The outer sandbox** gets the union of granted names, with their values from guardpm's own environment, and nothing else of that environment. npm passes it to the shim.
+- **The shim splits it apart:** each inner sandbox gets npm's `npm_*` variables plus the variables granted to its own package, never another package's.
+- **Unset grants:** a granted name that isn't set in guardpm's environment is reported as a warning naming the packages it's granted to.
+- **Newly reserved names:**
+  - `NODE_USE_ENV_PROXY` (the sandbox sets it, D8)
+  - `NODE_OPTIONS`: every grant also reaches npm itself through the union, so it would change how npm runs, not just one package's script.
+
 ### D10. Decoy credentials and their detection
 
 **Decoy homes.** For each run, guardpm creates a decoy home for the outer sandbox and one per scripted package. Each contains realistic-format fake credentials with **unique canary values for that run and package**:

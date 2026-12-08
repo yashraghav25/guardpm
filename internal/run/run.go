@@ -136,6 +136,39 @@ func listenAll(n Network, runDir string, plan decide.Plan) (map[string]string, s
 	return sockets, outer, nil
 }
 
+// grantedEnv copies the granted variables (the union of every running
+// package's permissions.env, spec D9) from guardpm's own environment into
+// env, for the outer sandbox, and returns the names that aren't set. Only
+// these names: nothing else of guardpm's environment goes in.
+func grantedEnv(env map[string]string, environ, names []string) (missing []string) {
+	values := map[string]string{}
+	for _, kv := range environ {
+		k, v, ok := strings.Cut(kv, "=")
+		if ok {
+			values[k] = v // the last one wins, as for exec
+		}
+	}
+	for _, name := range names {
+		if v, ok := values[name]; ok {
+			env[name] = v
+		} else {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
+// grantedTo names the packages a variable is granted to, for messages.
+func grantedTo(plan decide.Plan, name string) []string {
+	var out []string
+	for _, d := range plan.Decisions {
+		if d.Runs() && slices.Contains(d.Permissions.Env, name) && !slices.Contains(out, d.Package.Name) {
+			out = append(out, d.Package.Name)
+		}
+	}
+	return out
+}
+
 // deniedByPath collects, from the proxy's own log on the host (nothing in a
 // sandbox can write to it), the hosts each socket was refused, sorted.
 func deniedByPath(events []proxy.Event) map[string][]string {
@@ -234,6 +267,13 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 			netw.Close()
 		}
 	}()
+	// Granted variables (D9): the outer sandbox gets the union, from
+	// guardpm's own environment; the shim hands each package only its own.
+	outerEnv := npmSandboxEnv(runDir, e.NodeDir, e.NodeHeaders)
+	for _, name := range grantedEnv(outerEnv, e.Environ, decisions.Outer.Env) {
+		fmt.Fprintf(stderr, "guardpm ci: warning: %s is granted to %s, but it isn't set in guardpm's environment\n",
+			name, strings.Join(grantedTo(decisions, name), ", "))
+	}
 	sockets, outerSocket, err := listenAll(netw, runDir, decisions)
 	if err != nil {
 		return fail("starting the network proxy: %v", err)
@@ -249,7 +289,7 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 		ProxySocket: outerSocket,
 		NodeDir:     e.NodeDir,
 		Self:        e.Self,
-		Env:         npmSandboxEnv(runDir, e.NodeDir, e.NodeHeaders),
+		Env:         outerEnv,
 		Command:     RebuildCommand,
 	}
 	say("running the install scripts of %s with `%s` inside guardpm's outer sandbox (no home folder, no secrets, network only through guardpm's proxy), each package in its own inner sandbox",

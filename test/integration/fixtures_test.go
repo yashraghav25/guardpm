@@ -141,7 +141,7 @@ func TestFixturesWithoutSandbox(t *testing.T) {
 	env := b.Env(
 		"AWS_SECRET_ACCESS_KEY="+awsCanary,
 		"NPM_TOKEN="+npmCanary,
-		"GUARDPM_FIXTURE_NEEDED=yes",
+		"FIXTURE_SETTING=yes",
 	)
 	if prefix := nodePrefix(t); prefix != "" {
 		env = append(env, "npm_config_nodedir="+prefix) // build addons offline (spec D6)
@@ -194,6 +194,7 @@ func TestFixturesWithoutSandbox(t *testing.T) {
 	expect("slow-script", "postinstall", "touch", true)
 	expect("runs-own-script", "install", "ownScript", true)
 	expect("needs-program", "postinstall", "touch", true)
+	expect("peeks-env", "postinstall", "hasEnv", true) // unsandboxed, every package sees every variable
 	expect("devnull-redirects", "postinstall", "touch", true)
 	expect("upgrade-target", "postinstall", "writeOwn", true)
 	if _, err := os.Stat(filepath.Join(proj, "node_modules", "optional-fails")); !os.IsNotExist(err) {

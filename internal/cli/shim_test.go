@@ -239,3 +239,29 @@ func TestShimRefusesAPackageWithoutASocket(t *testing.T) {
 	}
 	onlyEntry(t, "node_modules/esbuild", runlog.Refused)
 }
+
+// M20 review focus: the outer sandbox holds every package's grants; a
+// script gets npm's variables and its own package's grants, nothing else.
+func TestScriptEnvGetsOnlyItsOwnGrants(t *testing.T) {
+	environ := []string{
+		"npm_lifecycle_event=postinstall",
+		"FIXTURE_SETTING=mine",         // granted to this package
+		"OTHER_PACKAGES_SECRET=theirs", // granted to another package
+		"HTTP_PROXY=http://evil:8080",  // never from outside (the sandbox sets it)
+		"PATH=/usr/bin",
+		"npm_config_proxy=http://evil:8080",
+	}
+	got := scriptEnv(environ, []string{"FIXTURE_SETTING", "NOT_SET_ANYWHERE", "HTTP_PROXY"})
+	want := map[string]string{"npm_lifecycle_event": "postinstall", "FIXTURE_SETTING": "mine"}
+	if len(got) != len(want) {
+		t.Errorf("env = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+	if _, ok := scriptEnv(environ, nil)["FIXTURE_SETTING"]; ok {
+		t.Error("a package without the grant got the variable")
+	}
+}

@@ -146,7 +146,7 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 		NodeDir:     plan.NodeDir,
 		Self:        self,
 		Hardening:   plan.Hardening,
-		Env:         npmVariables(os.Environ()),
+		Env:         scriptEnv(os.Environ(), perms.Env),
 		Path:        os.Getenv("PATH"), // npm's, for this script (see sandbox.Inner.Path)
 		ProxySocket: id.Package.Socket,
 		Command:     command,
@@ -217,6 +217,26 @@ func logPath(project, wd string) string {
 }
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// scriptEnv is what a script's inner sandbox gets from the environment npm
+// gave the shim (spec D9): npm's own variables, and the variables granted to
+// this package and to no other. The outer sandbox holds every package's
+// grants (the union); this is where they're split apart (M20 review focus).
+func scriptEnv(environ, granted []string) map[string]string {
+	env := npmVariables(environ)
+	values := map[string]string{}
+	for _, kv := range environ {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			values[k] = v
+		}
+	}
+	for _, name := range granted {
+		if v, ok := values[name]; ok && envName.MatchString(name) && !sandbox.Reserved(name) {
+			env[name] = v
+		}
+	}
+	return env
+}
 
 // npmVariables are the npm_* variables npm set for this script (spec D9):
 // its lifecycle variables and npm's config. Nothing else of the outer
