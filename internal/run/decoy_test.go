@@ -24,10 +24,13 @@ func pinned(f *fakeEnv, name string) bool {
 	return e != nil && len(e.Pins) > 0
 }
 
+// mustContain checks for each sub in s, with runs of white space counting
+// as one space: the report wraps its lines, and aligns its table.
 func mustContain(t *testing.T, s string, subs ...string) {
 	t.Helper()
+	flat := strings.Join(strings.Fields(s), " ")
 	for _, sub := range subs {
-		if !strings.Contains(s, sub) {
+		if !strings.Contains(flat, strings.Join(strings.Fields(sub), " ")) {
 			t.Errorf("missing %q in:\n%s", sub, s)
 		}
 	}
@@ -53,7 +56,7 @@ func TestHardBlockKillsTheSandbox(t *testing.T) {
 	mustContain(t, errOut,
 		"hard block: a@1.0.0 read the decoy credentials ~/.aws/credentials, so guardpm stopped the whole install at once",
 		"`npm rebuild` was killed with everything in its sandbox")
-	mustContain(t, out, "a@1.0.0", "new; violation: it read the decoy credentials ~/.aws/credentials → blocked (no permission allows this)")
+	mustContain(t, out, "a@1.0.0 new none VIOLATION → blocked", "a@1.0.0 (new): VIOLATION. It read the decoy credentials ~/.aws/credentials.", "No permission allows this")
 	if pinned(f, "a") {
 		t.Error("a was pinned")
 	}
@@ -69,7 +72,7 @@ func TestDecoyReadAfterNpmExitedStillCounts(t *testing.T) {
 	if o != Incomplete {
 		t.Fatalf("outcome %v, want Incomplete\n%s\n%s", o, out, errOut)
 	}
-	mustContain(t, out, "violation: it read the decoy credentials ~/.ssh/id_ed25519")
+	mustContain(t, out, "VIOLATION. It read the decoy credentials ~/.ssh/id_ed25519.")
 	if pinned(f, "a") {
 		t.Error("a was pinned although it read a credential")
 	}
@@ -101,7 +104,7 @@ func TestRealWatcherCountsAReadRightBeforeTheEnd(t *testing.T) {
 	if o != Incomplete {
 		t.Fatalf("outcome %v, want Incomplete\n%s\n%s", o, out, errOut)
 	}
-	mustContain(t, out, "a@1.0.0", "violation: it read the decoy credentials ~/.docker/config.json")
+	mustContain(t, out, "a@1.0.0 (new): VIOLATION. It read the decoy credentials ~/.docker/config.json.")
 	if pinned(f, "a") {
 		t.Error("a was pinned")
 	}
@@ -123,10 +126,10 @@ func TestWarningsAndNotesDontBlock(t *testing.T) {
 		t.Fatalf("outcome %v, want OK\n%s\n%s", o, out, errOut)
 	}
 	mustContain(t, out,
-		"Warning: a@1.0.0 read the decoy ~/.npmrc. That's npm's config",
-		"Note: b@1.0.0 listed the decoy folder ~/.aws, ~ (informational",
-		"Note: npm itself (in the outer sandbox) listed the decoy folder ~ (informational")
-	if strings.Contains(errOut, "hard block") || strings.Contains(out, "violation") {
+		"Warnings: - a@1.0.0 read the decoy ~/.npmrc. That's npm's config",
+		"Notes: - b@1.0.0 listed the decoy folder ~/.aws, ~ (informational",
+		"- npm itself (in the outer sandbox) listed the decoy folder ~ (informational")
+	if strings.Contains(errOut, "hard block") || strings.Contains(out, "VIOLATION") {
 		t.Errorf("a warning was treated as a block:\n%s\n%s", out, errOut)
 	}
 	if !pinned(f, "a") || !pinned(f, "b") {
@@ -147,7 +150,7 @@ func TestOuterDecoyReadTrustsNothing(t *testing.T) {
 	if o != Incomplete || len(f.written) != 0 || !f.stopped {
 		t.Fatalf("outcome %v, %d policies written, stopped %v\n%s\n%s", o, len(f.written), f.stopped, out, errOut)
 	}
-	mustContain(t, errOut, "something in the outer sandbox (npm itself, or a script that got around guardpm's shim) read the decoy credentials ~/.git-credentials")
+	mustContain(t, out, "Stopped: a hard block in the outer sandbox, where only npm runs: something read the decoy credentials ~/.git-credentials.", "Don't use this node_modules")
 }
 
 // Fail closed: a watcher that can't vouch for every read stops the run, and
@@ -160,7 +163,7 @@ func TestWatcherFailureFailsClosed(t *testing.T) {
 	if o != Incomplete || len(f.written) != 0 {
 		t.Fatalf("outcome %v, %d policies written\n%s\n%s", o, len(f.written), out, errOut)
 	}
-	mustContain(t, errOut, "hard block: guardpm's decoy watcher failed (the inotify queue overflowed)")
+	mustContain(t, out, "Stopped: guardpm's decoy watcher failed: the inotify queue overflowed.")
 }
 
 // No script runs unwatched.
@@ -229,7 +232,7 @@ func TestCanaryOnTheWireKillsTheSandbox(t *testing.T) {
 		t.Fatalf("outcome %v, stopped %v\n%s\n%s", o, f.stopped, out, errOut)
 	}
 	mustContain(t, errOut, "hard block: a@1.0.0 tried to send a decoy credential to sink.test (in the request body), so guardpm stopped the whole install at once")
-	mustContain(t, out, "a@1.0.0", "new; violation: it tried to send a decoy credential to sink.test (in the request body) → blocked")
+	mustContain(t, out, "a@1.0.0 (new): VIOLATION. It tried to send a decoy credential to sink.test (in the request body).")
 	if pinned(f, "a") {
 		t.Error("a was pinned")
 	}
@@ -248,8 +251,8 @@ func TestEveryHardBlockIsReported(t *testing.T) {
 		t.Fatalf("outcome %v\n%s\n%s", o, out, errOut)
 	}
 	mustContain(t, out,
-		"a@1.0.0", "violation: it read the decoy credentials ~/.aws/credentials; it tried to send a decoy credential to npm_xyz.example (as the hostname) → blocked",
-		"b@1.0.0", "violation: it tried to send a decoy credential to allowed.test (in the request headers) → blocked")
+		"a@1.0.0 (new): VIOLATION. It read the decoy credentials ~/.aws/credentials; it tried to send a decoy credential to npm_xyz.example (as the hostname).",
+		"b@1.0.0 (new): VIOLATION. It tried to send a decoy credential to allowed.test (in the request headers).")
 	if pinned(f, "a") || pinned(f, "b") {
 		t.Error("a package with a hard block was pinned")
 	}
@@ -265,7 +268,7 @@ func TestOuterCanaryTrustsNothing(t *testing.T) {
 	if o != Incomplete || len(f.written) != 0 {
 		t.Fatalf("outcome %v, %d written\n%s\n%s", o, len(f.written), out, errOut)
 	}
-	mustContain(t, errOut, "something in the outer sandbox (npm itself, or a script that got around guardpm's shim) tried to send a decoy credential to registry.test (in the request headers)")
+	mustContain(t, out, "something tried to send a decoy credential to registry.test (in the request headers).")
 }
 
 func TestProxyScanFailureStopsTheRun(t *testing.T) {

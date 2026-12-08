@@ -110,7 +110,10 @@ func TestCIGrantsUnlockWhatScriptsNeed(t *testing.T) {
 			if r.Code != 1 {
 				t.Fatalf("deny-all: exit %d, want 1\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
 			}
-			mustContain(t, r.Stdout, tt.fixture+"@1.0.0", "(it tried to execute ", tt.tried+") → needs approval")
+			// The report says what it tried, and suggests the grant that
+			// unlocks it below (M25).
+			mustContain(t, r.Stdout, tt.fixture+"@1.0.0 (new): its install scripts failed with no permissions.", "It tried to execute ", tt.tried+".",
+				"If you trust it and it needs that, approve it: "+tt.hint)
 			mustContain(t, r.Stderr, tt.hint)
 			if _, err := os.Stat(filepath.Join(proj, tt.built)); !os.IsNotExist(err) {
 				t.Fatalf("%s exists: it ran without the grant", tt.built)
@@ -130,7 +133,8 @@ func TestCIGrantsUnlockWhatScriptsNeed(t *testing.T) {
 				t.Errorf("%s: %v", tt.built, err)
 			}
 			// D7: the report flags execOwnFiles together with network access.
-			warned := strings.Contains(r.Stdout, "Warning: "+tt.fixture+" may both reach the network and run files from its own folder")
+			flat := strings.Join(strings.Fields(r.Stdout), " ")
+			warned := strings.Contains(flat, "- "+tt.fixture+"@1.0.0 may both reach the network and run files from its own folder")
 			if wantWarning := slices.Contains(tt.approve, "--exec-own") && slices.Contains(tt.approve, "--net"); warned != wantWarning {
 				t.Errorf("warning shown = %v, want %v\n%s", warned, wantWarning, r.Stdout)
 			}

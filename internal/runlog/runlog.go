@@ -62,6 +62,10 @@ type Entry struct {
 	// TriedToExecute: programs a failed script couldn't run under its
 	// permissions (spec D7), for the report.
 	TriedToExecute []string `json:"triedToExecute,omitempty"`
+	// Allow is, for each of TriedToExecute, the `guardpm approve` flag that
+	// would allow it ("--exec-own", "--build-tools", "--allow-program
+	// make"), or "" when no grant would (M25).
+	Allow []string `json:"allow,omitempty"`
 }
 
 // maxReason keeps every line short, so a single write carries it.

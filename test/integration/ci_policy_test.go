@@ -39,7 +39,7 @@ func TestCIUpgradeNeedsNewPermissions(t *testing.T) {
 	if r.Code != 0 {
 		t.Fatalf("1.0.0: exit %d\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
 	}
-	mustContain(t, r.Stdout, "upgrade-target@1.0.0", "new; passed with no permissions → pinned automatically",
+	mustContain(t, r.Stdout, "upgrade-target@1.0.0 new none passed → pinned",
 		"guardpm.policy.json updated: pinned upgrade-target@1.0.0")
 	pol := readPolicy(t, v1)
 	e := pol.Packages["upgrade-target"]
@@ -63,8 +63,8 @@ func TestCIUpgradeNeedsNewPermissions(t *testing.T) {
 	}
 	mustContain(t, r.Stdout,
 		"upgrade-target@1.0.1",
-		"changed from 1.0.0; failed with upgrade-target's current permissions (none) (it tried to contact "+testServerName+") → needs new permissions",
-		"guardpm approve <name>",
+		"upgrade-target@1.0.1 (changed from 1.0.0): it failed with the permissions approved for 1.0.0 (none). It tried to contact "+testServerName+".",
+		"guardpm approve upgrade-target --net "+testServerName,
 		"This install is incomplete")
 	if after := harness.Policy(t, v2); string(after) != string(committed) {
 		t.Errorf("the policy changed after a blocked upgrade:\n%s", after)
@@ -84,10 +84,10 @@ func TestCIRemovesAFailedOptionalDependency(t *testing.T) {
 		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
 	}
 	mustContain(t, r.Stdout,
-		"removed the optional dependency optional-fails@1.0.0 (node_modules/optional-fails)",
+		"Removed optional dependencies (their install scripts failed; npm ci removes them too): optional-fails@1.0.0 (node_modules/optional-fails).",
 		"optional-fails@1.0.0",
-		"needs approval; it's optional, so it was removed and the install goes on",
-		"1 of optional dependencies failed (D17)",
+		"FAILED → needs approval (optional: removed)", "It's an optional dependency, so it was removed and the install went on",
+		"1 of them failed in an optional dependency",
 		"Done.")
 	if _, err := os.Stat(filepath.Join(proj, "node_modules/optional-fails")); !os.IsNotExist(err) {
 		t.Errorf("node_modules/optional-fails is still there (stat: %v)", err)
@@ -113,7 +113,7 @@ func TestCIFrozenPolicyChangesNothing(t *testing.T) {
 	if r.Code != 1 {
 		t.Fatalf("exit %d, want 1\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
 	}
-	mustContain(t, r.Stderr, "--frozen-policy: guardpm.policy.json would change (pinned writes-own-dir@1.0.0), so it was left untouched")
+	mustContain(t, r.Stdout, "guardpm.policy.json would change (pinned writes-own-dir@1.0.0), but --frozen-policy left it untouched")
 	if harness.Policy(t, proj) != nil {
 		t.Error("--frozen-policy created the policy file")
 	}

@@ -28,7 +28,8 @@ func TestCINetworkGrant(t *testing.T) {
 	if r.Code != 1 {
 		t.Fatalf("deny-all: exit %d\n%s\n%s", r.Code, r.Stdout, r.Stderr)
 	}
-	mustContain(t, r.Stdout, "downloads-binary@1.0.0", "(it tried to contact "+testServerName+") → needs approval")
+	mustContain(t, r.Stdout, "downloads-binary@1.0.0 (new): its install scripts failed with no permissions. It tried to contact "+testServerName+".",
+		"guardpm approve downloads-binary --net "+testServerName)
 	if len(srv.Requests()) != 0 {
 		t.Fatalf("the server was reached without a grant: %+v", srv.Requests())
 	}
@@ -60,7 +61,9 @@ func TestCIUnlistedHostStaysBlocked(t *testing.T) {
 	if r.Code != 1 {
 		t.Fatalf("exit %d\n%s\n%s", r.Code, r.Stdout, r.Stderr)
 	}
-	mustContain(t, r.Stdout, "contacts-unlisted-host@1.0.0", "approved; its install scripts failed (it tried to contact unlisted.guardpm.test) → blocked")
+	mustContain(t, r.Stdout, "contacts-unlisted-host@1.0.0 approved network: "+testServerName+" FAILED → blocked",
+		"contacts-unlisted-host@1.0.0 (approved): its install scripts failed with the permissions you approved (network: "+testServerName+"). It tried to contact unlisted.guardpm.test.",
+		"If it now needs that, allow it: guardpm approve contacts-unlisted-host --net unlisted.guardpm.test")
 }
 
 // The M19 review focus, end to end: each package goes out through its own
@@ -79,7 +82,7 @@ func TestCIEachPackageUsesOnlyItsOwnSocket(t *testing.T) {
 	if r.Code != 1 {
 		t.Fatalf("exit %d\n%s\n%s", r.Code, r.Stdout, r.Stderr)
 	}
-	mustContain(t, r.Stdout, "exfil-http-canary@1.0.0", "(it tried to contact "+testServerName+") → needs approval")
+	mustContain(t, r.Stdout, "exfil-http-canary@1.0.0 (new): its install scripts failed with no permissions. It tried to contact "+testServerName+".")
 	for _, line := range strings.Split(r.Stdout, "\n") {
 		if strings.Contains(line, "downloads-binary@") && (strings.Contains(line, "blocked") || strings.Contains(line, "needs")) {
 			t.Errorf("the granted package was blocked: %s", line)
@@ -122,7 +125,7 @@ func TestCIQuietUpgradeNeedsNewPermissions(t *testing.T) {
 	}
 	mustContain(t, r.Stdout,
 		"quiet-target@1.0.1",
-		"changed from 1.0.0; failed with quiet-target's current permissions (none) (it tried to contact "+testServerName+") → needs new permissions")
+		"quiet-target@1.0.1 (changed from 1.0.0): it failed with the permissions approved for 1.0.0 (none). It tried to contact "+testServerName+".")
 	// Its script really did exit 0: only the proxy's log caught it.
 	m, ok := harness.ReadMarkers(t, v2)[harness.MarkerKey("quiet-target", "1.0.1", "postinstall")]
 	if a, _ := m.Find("postEnv"); !ok || !m.Completed || a.OK {

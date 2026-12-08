@@ -26,7 +26,7 @@ func TestCIHardBlocksADecoyRead(t *testing.T) {
 	mustContain(t, r.Stderr,
 		"hard block: reads-aws-decoy@1.0.0 read the decoy credentials ~/.aws/credentials, so guardpm stopped the whole install at once")
 	mustContain(t, r.Stdout,
-		"reads-aws-decoy@1.0.0", "violation: it read the decoy credentials ~/.aws/credentials → blocked (no permission allows this)")
+		"reads-aws-decoy@1.0.0 new none VIOLATION → blocked", "reads-aws-decoy@1.0.0 (new): VIOLATION. It read the decoy credentials ~/.aws/credentials.", "`npm ls reads-aws-decoy`")
 	// slow-script takes 2 seconds: it was killed before it could finish.
 	if _, err := os.Stat(filepath.Join(proj, "node_modules/slow-script/.probe/postinstall.json")); !os.IsNotExist(err) {
 		t.Errorf("slow-script finished after the hard block (stat: %v)", err)
@@ -48,7 +48,7 @@ func TestCIWarnsOnADecoyNpmrcRead(t *testing.T) {
 	if r.Code != 0 {
 		t.Fatalf("exit %d, want 0\n%s\n%s", r.Code, r.Stdout, r.Stderr)
 	}
-	mustContain(t, r.Stdout, "Warning: reads-npmrc@1.0.0 read the decoy ~/.npmrc.", "pinned automatically")
+	mustContain(t, r.Stdout, "Warnings: - reads-npmrc@1.0.0 read the decoy ~/.npmrc.", "reads-npmrc@1.0.0 new none passed → pinned")
 	if strings.Contains(r.Stdout+r.Stderr, "hard block") {
 		t.Errorf("a warning was treated as a hard block:\n%s\n%s", r.Stdout, r.Stderr)
 	}
@@ -76,7 +76,7 @@ func TestCIHardBlocksACanaryOnTheWire(t *testing.T) {
 	mustContain(t, r.Stderr,
 		"hard block: exfil-http-canary@1.0.0 tried to send a decoy credential to "+testServerName+" (in the request body)")
 	mustContain(t, r.Stdout,
-		"exfil-http-canary@1.0.0", "violation: it tried to send a decoy credential to "+testServerName+" (in the request body)")
+		"exfil-http-canary@1.0.0 (approved): VIOLATION. It tried to send a decoy credential to "+testServerName+" (in the request body).")
 	// The request head may have gone ahead of the body; no byte of a body did.
 	for _, req := range srv.Requests() {
 		if len(req.Body) > 0 {

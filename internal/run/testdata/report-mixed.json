@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 1,
+  "guardpmVersion": "test",
+  "command": "ci",
+  "result": "blocked",
+  "exitCode": 1,
+  "totals": {
+    "installed": 6,
+    "withScripts": 6,
+    "approved": 2,
+    "changed": 1,
+    "new": 3,
+    "deniedByAllowScripts": 0,
+    "needAttention": 2
+  },
+  "packages": [
+    {
+      "name": "esbuild",
+      "version": "0.25.0",
+      "path": "node_modules/esbuild",
+      "status": "approved",
+      "permissions": {
+        "network": [
+          "registry.npmjs.org"
+        ],
+        "buildTools": false,
+        "env": [],
+        "execOwnFiles": false,
+        "programs": []
+      },
+      "events": [
+        "postinstall"
+      ],
+      "verdict": "ok",
+      "durationMs": 1200,
+      "timed": true
+    },
+    {
+      "name": "evil",
+      "version": "1.0.0",
+      "path": "node_modules/evil",
+      "status": "new",
+      "permissions": {
+        "network": [],
+        "buildTools": false,
+        "env": [],
+        "execOwnFiles": false,
+        "programs": []
+      },
+      "events": [
+        "postinstall"
+      ],
+      "verdict": "violation",
+      "durationMs": 150,
+      "timed": true,
+      "hardBlocks": [
+        "read the decoy credentials ~/.aws/credentials",
+        "tried to send a decoy credential to collect.example (in the request body)"
+      ],
+      "decoyFilesRead": [
+        "~/.aws/credentials"
+      ],
+      "output": [
+        "\u003e postinstall: node install.js",
+        "looking for keys",
+        "sending 1 file"
+      ]
+    },
+    {
+      "name": "needs-net",
+      "version": "2.0.0",
+      "path": "node_modules/needs-net",
+      "status": "approved",
+      "permissions": {
+        "network": [],
+        "buildTools": false,
+        "env": [],
+        "execOwnFiles": false,
+        "programs": []
+      },
+      "events": [
+        "postinstall"
+      ],
+      "verdict": "blocked",
+      "durationMs": 420,
+      "timed": true,
+      "triedToExecute": [
+        "/usr/bin/make",
+        "/usr/bin/curl"
+      ],
+      "forbiddenPrograms": [
+        "/usr/bin/curl"
+      ],
+      "deniedHosts": [
+        "api.example.com"
+      ],
+      "approve": "guardpm approve needs-net --net api.example.com --build-tools",
+      "output": [
+        "\u003e postinstall: node install.js",
+        "downloading the prebuilt binary",
+        "Error: connect ECONNREFUSED",
+        "  falling back to a build: make",
+        "sh: 1: make: Permission denied"
+      ]
+    },
+    {
+      "name": "opt",
+      "version": "1.0.0",
+      "path": "node_modules/opt",
+      "status": "new",
+      "optional": true,
+      "permissions": {
+        "network": [],
+        "buildTools": false,
+        "env": [],
+        "execOwnFiles": false,
+        "programs": []
+      },
+      "events": [
+        "postinstall"
+      ],
+      "verdict": "needs-approval",
+      "removed": true,
+      "durationMs": 90,
+      "timed": true
+    },
+    {
+      "name": "sharp",
+      "version": "0.34.0",
+      "path": "node_modules/sharp",
+      "status": "changed",
+      "approvedVersions": [
+        "0.33.0"
+      ],
+      "permissions": {
+        "network": [],
+        "buildTools": true,
+        "env": [],
+        "execOwnFiles": false,
+        "programs": []
+      },
+      "events": [
+        "postinstall"
+      ],
+      "verdict": "repinned",
+      "durationMs": 14000,
+      "timed": true
+    },
+    {
+      "name": "tiny",
+      "version": "1.0.0",
+      "path": "node_modules/tiny",
+      "status": "new",
+      "permissions": {
+        "network": [],
+        "buildTools": false,
+        "env": [],
+        "execOwnFiles": false,
+        "programs": []
+      },
+      "events": [
+        "postinstall"
+      ],
+      "verdict": "pinned",
+      "durationMs": 300,
+      "timed": true
+    }
+  ],
+  "warnings": [
+    {
+      "package": "tiny@1.0.0",
+      "message": "read the decoy ~/.npmrc. That's npm's config, which tools that run npm read legitimately, so it isn't blocked (spec D10)."
+    }
+  ],
+  "notes": [
+    {
+      "package": "tiny@1.0.0",
+      "message": "listed the decoy folder ~/.ssh (informational, spec D10)."
+    }
+  ],
+  "completeness": {
+    "checked": true,
+    "passed": true,
+    "scripts": 6,
+    "packages": 6,
+    "deniedByAllowScripts": 0,
+    "deferredRoot": 1,
+    "optionalFailed": 1
+  },
+  "optionalRemoved": [
+    "opt@1.0.0 (node_modules/opt)"
+  ],
+  "skippedByAllowScripts": [],
+  "rootScripts": {
+    "scripts": [
+      "postinstall"
+    ],
+    "state": "not-run"
+  },
+  "policy": {
+    "file": "guardpm.policy.json",
+    "state": "updated",
+    "pinned": [
+      "sharp@0.34.0",
+      "tiny@1.0.0"
+    ],
+    "pruned": [
+      "sharp@0.33.0"
+    ]
+  }
+}

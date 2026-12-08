@@ -168,7 +168,15 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 	}
 	timeout := time.Duration(plan.ScriptTimeoutSeconds) * time.Second
 	errTail := &tail{max: 64 << 10} // to explain a failure afterwards
-	res, err := sandbox.Run(context.Background(), bwrap, bwargs, timeout, stdout, io.MultiWriter(stderr, errTail))
+	// The end of its output, both streams, for the report (M25): in the run
+	// folder as it comes, so it's there even if the sandbox is killed.
+	scriptOut, scriptErr := stdout, io.MultiWriter(stderr, errTail)
+	if out := openOutputLog(plan.OutputFile(id.Package.Path)); out != nil {
+		defer out.Close()
+		fmt.Fprintf(out, "> %s: %s\n", entry.Event, firstLine(script))
+		scriptOut, scriptErr = io.MultiWriter(stdout, out), io.MultiWriter(stderr, errTail, out)
+	}
+	res, err := sandbox.Run(context.Background(), bwrap, bwargs, timeout, scriptOut, scriptErr)
 	if err != nil {
 		return refuseAndRecord("starting %s@%s's sandbox: %v", entry.Name, entry.Version, err)
 	}
@@ -186,6 +194,7 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 			kind, program := allow.Classify(allow.OS{}, layout, p)
 			fmt.Fprintf(stderr, "guardpm: %s@%s tried to execute %s, which its permissions don't allow: %s\n",
 				entry.Name, entry.Version, p, grantHint(kind, entry.Name, program))
+			entry.Allow = append(entry.Allow, grantFlag(kind, program))
 		}
 	}
 	entry.DurationMs, entry.ExitCode, entry.TimedOut = res.Duration.Milliseconds(), code, res.TimedOut

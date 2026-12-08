@@ -1,0 +1,68 @@
+guardpm ci: fetching packages with `npm ci --ignore-scripts` (no package code runs)
+added N packages
+guardpm ci: fetched 6 packages; no package code ran.
+guardpm ci: running the install scripts of 6 packages with `npm rebuild --script-shell=/opt/guardpm/guardpm-shim --dangerously-allow-all-scripts` inside guardpm's outer sandbox (a decoy home, no secrets, network only through guardpm's proxy), each package in its own inner sandbox
+
+guardpm ci report
+-----------------
+6 packages installed, 6 with install scripts: 2 approved, 1 changed, 3 new.
+Result: INCOMPLETE (exit 1). 2 packages need your attention: see "What to do".
+
+Install scripts, each run in its own sandbox:
+  PACKAGE          STATUS               PERMISSIONS                  RESULT                                       TIME
+  esbuild@0.25.0   approved             network: registry.npmjs.org  passed                                       1.2s
+  evil@1.0.0       new                  none                         VIOLATION → blocked                          0.1s
+  needs-net@2.0.0  approved             none                         FAILED → blocked                             0.4s
+  opt@1.0.0        new, optional        none                         FAILED → needs approval (optional: removed)  0.1s
+  sharp@0.34.0     changed from 0.33.0  buildTools                   passed → re-pinned                           14.0s
+  tiny@1.0.0       new                  none                         passed → pinned                              0.3s
+
+What to do:
+
+  evil@1.0.0 (new): VIOLATION. It read the decoy credentials ~/.aws/credentials; it tried to send a
+  decoy credential to collect.example (in the request body).
+    No permission allows this, so approving it can't help. Treat it as malicious: remove it, and
+    find out how it got into your dependencies (`npm ls evil` shows which of them pulls it in).
+    Its last 3 lines of output:
+      | > postinstall: node install.js
+      | looking for keys
+      | sending 1 file
+
+  needs-net@2.0.0 (approved): its install scripts failed with the permissions you approved (none).
+    It tried to execute /usr/bin/make, /usr/bin/curl.
+    No grant allows running /usr/bin/curl: network tools, other shells and interpreters, and
+    privileged programs never run in an install script.
+    It tried to contact api.example.com.
+    If it now needs that, allow it:
+      guardpm approve needs-net --net api.example.com --build-tools
+    Its last 5 lines of output:
+      | > postinstall: node install.js
+      | downloading the prebuilt binary
+      | Error: connect ECONNREFUSED
+      |   falling back to a build: make
+      | sh: 1: make: Permission denied
+
+  opt@1.0.0 (new): its install scripts failed with no permissions.
+    guardpm can't tell what it needs, and it left no output. `guardpm approve opt` grants
+    permissions (network, build tools, programs, variables).
+    It's an optional dependency, so it was removed and the install went on, as npm ci would.
+
+  Once you've decided, run `guardpm ci` again.
+
+Warnings:
+  - tiny@1.0.0 read the decoy ~/.npmrc. That's npm's config, which tools that run npm read
+    legitimately, so it isn't blocked (spec D10).
+
+Notes:
+  - tiny@1.0.0 listed the decoy folder ~/.ssh (informational, spec D10).
+
+Completeness check: passed. 6 install scripts of 6 packages went through guardpm's shim (1 of them
+failed in an optional dependency; 1 of your project's own held back until the end).
+Removed optional dependencies (their install scripts failed; npm ci removes them too): opt@1.0.0
+(node_modules/opt).
+Your project's own scripts (postinstall) were NOT run: they run only once every dependency has
+passed.
+guardpm.policy.json updated: pinned sharp@0.34.0, tiny@1.0.0; removed pins no longer installed:
+sharp@0.33.0. Review and commit it.
+
+This install is incomplete.

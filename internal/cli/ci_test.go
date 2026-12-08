@@ -121,8 +121,10 @@ func TestCIFrozenPolicy(t *testing.T) {
 			if !tt.wantPruned && string(after) != string(data) {
 				t.Error("--frozen-policy changed the file")
 			}
-			if !tt.wantPruned && !strings.Contains(stderr, "--frozen-policy: guardpm.policy.json would change (removed pins no longer installed: gone@1.0.0)") {
-				t.Errorf("stderr: %s", stderr)
+			// The report wraps its lines: compare words.
+			flat := strings.Join(strings.Fields(stdout), " ")
+			if !tt.wantPruned && !strings.Contains(flat, "guardpm.policy.json would change (removed pins no longer installed: gone@1.0.0), but --frozen-policy left it untouched") {
+				t.Errorf("stdout: %s", stdout)
 			}
 		})
 	}

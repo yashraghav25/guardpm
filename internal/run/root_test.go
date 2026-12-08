@@ -115,10 +115,13 @@ func TestRootScriptsRunWhenEverythingPassed(t *testing.T) {
 	mustContain(t, out,
 		"Every dependency passed. Running your project's own scripts (preinstall, install, postinstall, prepare) on the host, OUTSIDE guardpm's sandbox",
 		"running `npm run-script install` (outside the sandbox)",
-		"Done. Your project's own scripts (preinstall, install, postinstall, prepare) ran outside the sandbox.")
-	// They come after everything about the dependencies.
-	if r, p := strings.Index(out, "Results:"), strings.Index(out, "Running your project's own scripts"); r < 0 || p < r {
-		t.Errorf("the project's scripts ran before the dependencies' results:\n%s", out)
+		"Your project's own scripts (preinstall, install, postinstall, prepare) ran OUTSIDE the sandbox, with your full access, after every dependency passed.",
+		"Done.")
+	// They run after the dependencies' sandbox, and the report, which says
+	// they ran, comes last.
+	deps, own, rep := strings.Index(out, "running the install scripts of"), strings.Index(out, "Running your project's own scripts"), strings.Index(out, "guardpm ci report")
+	if deps < 0 || own < deps || rep < own {
+		t.Errorf("out of order: dependencies at %d, the project's own at %d, the report at %d:\n%s", deps, own, rep, out)
 	}
 }
 
@@ -170,7 +173,9 @@ func TestRootScriptFailureStopsTheRest(t *testing.T) {
 	if got := rootCallArgs(f); !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("root calls %v, want %v", got, want)
 	}
-	mustContain(t, errOut, "your project's own postinstall exited with 3 (see the output above), so this install is incomplete. Not run: prepare.")
+	mustContain(t, out,
+		"Result: INCOMPLETE (exit 1). Your project's own postinstall script failed.",
+		"Your project's own scripts (preinstall, postinstall, prepare) ran OUTSIDE the sandbox; postinstall failed (see its output above), so prepare didn't run.")
 	if !pinned(f, "a") {
 		t.Error("the dependency's pin was lost")
 	}

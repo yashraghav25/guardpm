@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/yashraghav25/guardpm/internal/decide"
 	"github.com/yashraghav25/guardpm/internal/lockfile"
@@ -20,27 +22,82 @@ var (
 	newRunEnv = pipeline.System
 )
 
+const ciUsage = "usage: guardpm ci [--frozen-policy] [--json FILE] [--script-timeout DUR] [--plan]"
+
+// maxScriptTimeout is the outer sandbox's own limit for the whole `npm
+// rebuild`: a longer per-script limit could never apply.
+const maxScriptTimeout = 2 * time.Hour
+
 func runCI(args []string, stdout, stderr io.Writer) int {
+	usage := func(format string, a ...any) int {
+		fmt.Fprintf(stderr, "guardpm ci: "+format+" ("+ciUsage+")\n", a...)
+		return ExitEnvUsage
+	}
 	plan, frozen := false, false
-	for _, a := range args {
+	var jsonFile string
+	var timeout time.Duration
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		name, value, hasValue := strings.Cut(a, "=")
+		switch name {
+		case "--json", "--script-timeout":
+			if !hasValue {
+				if i+1 >= len(args) {
+					return usage("%s needs a value", name)
+				}
+				i++
+				value = args[i]
+			}
+			if name == "--json" {
+				if value == "" {
+					return usage("--json needs a file name")
+				}
+				jsonFile = value
+				continue
+			}
+			d, err := time.ParseDuration(value)
+			if err != nil || d < time.Second || d > maxScriptTimeout {
+				return usage("--script-timeout %q: give a duration from 1s to %s, like 90s or 15m", value, maxScriptTimeout)
+			}
+			timeout = d
+			continue
+		}
 		switch a {
 		case "--plan":
 			plan = true
 		case "--frozen-policy":
 			frozen = true
 		default:
-			fmt.Fprintf(stderr, "guardpm ci: unknown argument %q (usage: guardpm ci [--frozen-policy] [--plan])\n", a)
-			return ExitEnvUsage
+			return usage("unknown argument %q", a)
 		}
+	}
+	if plan && jsonFile != "" {
+		return usage("--json is for a run; --plan only prints what a run would do")
 	}
 	wd, err := getwd()
 	if err != nil {
 		fmt.Fprintf(stderr, "guardpm ci: can't read the current folder: %v\n", err)
 		return ExitEnvUsage
 	}
+	if jsonFile != "" {
+		// Checked now, not after a whole install.
+		if !filepath.IsAbs(jsonFile) {
+			jsonFile = filepath.Join(wd, jsonFile)
+		}
+		if fi, err := os.Stat(filepath.Dir(jsonFile)); err != nil || !fi.IsDir() {
+			return usage("--json %s: its folder doesn't exist", jsonFile)
+		}
+		if fi, err := os.Stat(jsonFile); err == nil && fi.IsDir() {
+			return usage("--json %s is a folder", jsonFile)
+		}
+	}
 	if !plan {
 		env := newRunEnv(wd)
 		env.FrozenPolicy = frozen
+		env.JSONFile, env.Version = jsonFile, version
+		if timeout > 0 {
+			env.ScriptTimeout = timeout
+		}
 		switch pipeline.CI(env, stdout, stderr) {
 		case pipeline.OK:
 			return ExitOK

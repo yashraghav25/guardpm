@@ -58,9 +58,10 @@ type fakeEnv struct {
 	// shim would (M14).
 	shimLog func([]runlog.Entry) []runlog.Entry
 
-	frozen  bool             // --frozen-policy
-	written []*policy.Policy // policies saved
-	removed []string         // packages removed (D17)
+	frozen   bool             // --frozen-policy
+	jsonFile string           // --json (M25)
+	written  []*policy.Policy // policies saved
+	removed  []string         // packages removed (D17)
 
 	net fakeNet // the proxy (M19)
 
@@ -245,6 +246,8 @@ func (f *fakeEnv) env() Env {
 		Hardening:    true,
 		TempDir:      f.tempDir,
 		FrozenPolicy: f.frozen,
+		JSONFile:     f.jsonFile,
+		Version:      "test",
 		WritePolicy: func(p *policy.Policy) error {
 			f.written = append(f.written, p.Clone())
 			return nil
@@ -534,13 +537,11 @@ func TestFetchThenRebuildInTheOuterSandbox(t *testing.T) {
 		"fetched 3 packages; no package code ran.",
 		"running the install scripts of 2 packages with `npm rebuild --script-shell=" + sandbox.ShimPath + " --dangerously-allow-all-scripts`",
 		"inside guardpm's outer sandbox (a decoy home, no secrets, network only through guardpm's proxy), each package in its own inner sandbox",
-		"completeness check passed: 2 install scripts of 2 packages went through guardpm's shim.",
-		"Install scripts ran for 2 packages, each in its own sandbox",
+		"Completeness check: passed. 2 install scripts of 2 packages went through guardpm's shim.",
+		"Result: OK. Every dependency's install scripts passed in their sandboxes.",
 		"Done.",
 	} {
-		if !strings.Contains(out, s) {
-			t.Errorf("output doesn't contain %q:\n%s", s, out)
-		}
+		mustContain(t, out, s)
 	}
 
 	// The run plan the shim works from (M13): written into the run folder
@@ -644,13 +645,13 @@ func TestDeniedConnectionsFailThePackage(t *testing.T) {
 		want   string
 	}{
 		{"new", nil, pkgSpec{name: "a", version: "1.0.0"},
-			"new; its install scripts failed with no permissions (it tried to contact evil.example) → needs approval"},
+			"a@1.0.0 (new): its install scripts failed with no permissions. It tried to contact evil.example. If you trust it and it needs that, approve it: guardpm approve a --net evil.example"},
 		{"changed, quietly trying a new host (A9)", approved("a", "1.0.0", policy.Permissions{Network: []string{"ok.example"}}), pkgSpec{name: "a", version: "1.0.1"},
-			"changed from 1.0.0; failed with a's current permissions (network: ok.example) (it tried to contact evil.example) → needs new permissions"},
+			"a@1.0.1 (changed from 1.0.0): it failed with the permissions approved for 1.0.0 (network: ok.example). It tried to contact evil.example. This version wants more than the one you approved."},
 		{"approved", approved("a", "1.0.0", policy.Permissions{}), pkgSpec{name: "a", version: "1.0.0"},
-			"approved; its install scripts failed (it tried to contact evil.example) → blocked"},
+			"a@1.0.0 (approved): its install scripts failed with the permissions you approved (none). It tried to contact evil.example."},
 		{"optional: never softened", nil, pkgSpec{name: "a", version: "1.0.0", optional: true},
-			"(it tried to contact evil.example) → needs approval"},
+			"a@1.0.0 new, optional none FAILED → needs approval 0.0s"}, // not "(optional: removed)"
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -658,9 +659,10 @@ func TestDeniedConnectionsFailThePackage(t *testing.T) {
 			f.project(tt.policy, tt.pkg)
 			f.denied("node_modules/a", "evil.example") // the script exits 0 (perfectShim)
 			o, out, _ := f.run(t)
-			if o != Incomplete || !strings.Contains(out, tt.want) || strings.Contains(out, "Done.") {
+			if o != Incomplete || strings.Contains(out, "Done.") {
 				t.Errorf("outcome %v, output:\n%s", o, out)
 			}
+			mustContain(t, out, tt.want)
 			if strings.Contains(out, "it was removed") || len(f.removed) != 0 {
 				t.Error("a package that tried a refused host was treated as an optional failure")
 			}
@@ -678,10 +680,11 @@ func TestOuterDenialsWarn(t *testing.T) {
 	f := newFake()
 	f.project(nil, pkgSpec{name: "a", version: "1.0.0"})
 	f.denied("outer", "registry.example")
-	o, _, errOut := f.run(t)
-	if o != OK || !strings.Contains(errOut, "warning: npm itself (in the outer sandbox) tried to contact registry.example") {
-		t.Errorf("outcome %v, stderr:\n%s", o, errOut)
+	o, out, _ := f.run(t)
+	if o != OK {
+		t.Errorf("outcome %v", o)
 	}
+	mustContain(t, out, "Warnings: - npm itself (in the outer sandbox) tried to contact registry.example, which no package is allowed.")
 }
 
 func TestTestHosts(t *testing.T) {
@@ -786,9 +789,7 @@ func TestProjectScriptsAreDeferredThenRun(t *testing.T) {
 	if o != OK {
 		t.Fatalf("outcome %v\n%s\n%s", o, out, errOut)
 	}
-	if !strings.Contains(out, "; 1 of your project's own deferred.") {
-		t.Errorf("the deferral the shim recorded isn't reported:\n%s", out)
-	}
+	mustContain(t, out, "(1 of your project's own held back until the end)") // the deferral the shim recorded
 	if len(f.calls) != 2 || !slices.Equal(f.calls[1].args, []string{"run-script", "postinstall"}) {
 		t.Errorf("host npm calls %+v, want the fetch, then the project's postinstall", f.calls)
 	}
@@ -816,14 +817,12 @@ func TestRoutingMismatchFailsTheInstall(t *testing.T) {
 			f := newFake()
 			scripted(f, nil)
 			f.shimLog = tt.edit
-			o, out, errOut := f.run(t)
+			o, out, _ := f.run(t)
 			if o != Incomplete {
 				t.Errorf("outcome %v, want Incomplete", o)
 			}
-			for _, s := range []string{"script routing mismatch", tt.stderr, "treated as a failed install"} {
-				if !strings.Contains(errOut, s) {
-					t.Errorf("stderr doesn't contain %q:\n%s", s, errOut)
-				}
+			for _, s := range []string{"Stopped: script routing mismatch", tt.stderr, "the install counts as failed"} {
+				mustContain(t, out, s)
 			}
 			if strings.Contains(out, "Done.") || strings.Contains(out, "completeness check passed") {
 				t.Errorf("a mismatch was reported as a success:\n%s", out)
@@ -839,10 +838,11 @@ func TestUnreadableRunLogFailsTheInstall(t *testing.T) {
 	f.shimLog = func(es []runlog.Entry) []runlog.Entry {
 		return append(es, runlog.Entry{Path: "node_modules/esbuild", Event: "postinstall", Action: "approved-by-me"})
 	}
-	o, out, errOut := f.run(t)
-	if o != Incomplete || !strings.Contains(errOut, "the run log can't be read") || strings.Contains(out, "Done.") {
-		t.Errorf("outcome %v\nstdout: %s\nstderr: %s", o, out, errOut)
+	o, out, _ := f.run(t)
+	if o != Incomplete || strings.Contains(out, "Done.") {
+		t.Errorf("outcome %v\nstdout: %s", o, out)
 	}
+	mustContain(t, out, "Stopped: script routing mismatch", "- the run log can't be read")
 }
 
 func TestRebuildFailures(t *testing.T) {
@@ -854,7 +854,7 @@ func TestRebuildFailures(t *testing.T) {
 		message string
 	}{
 		{"a script failed", sandbox.Result{ExitCode: 1}, nil, Incomplete, "`npm rebuild` exited with 1"},
-		{"timed out", sandbox.Result{ExitCode: -1, TimedOut: true, Duration: 2 * time.Hour}, nil, Incomplete, "were stopped after 2h0m0s"},
+		{"timed out", sandbox.Result{ExitCode: -1, TimedOut: true, Duration: 2 * time.Hour}, nil, Incomplete, "Stopped: the install scripts were still running after 2h0m0s"},
 		{"sandbox couldn't start", sandbox.Result{}, errors.New("bwrap missing"), EnvError, "couldn't start the outer sandbox: bwrap missing"},
 	}
 	for _, tt := range tests {
@@ -862,10 +862,11 @@ func TestRebuildFailures(t *testing.T) {
 			f := newFake()
 			scripted(f, nil)
 			f.outerResult, f.outerErr = tt.result, tt.err
-			o, _, errOut := f.run(t)
-			if o != tt.want || !strings.Contains(errOut, tt.message) {
-				t.Errorf("outcome %v, stderr:\n%s", o, errOut)
+			o, out, errOut := f.run(t)
+			if o != tt.want {
+				t.Errorf("outcome %v", o)
 			}
+			mustContain(t, out+errOut, tt.message)
 		})
 	}
 }
@@ -876,9 +877,10 @@ func TestNothingToRunIsOK(t *testing.T) {
 		map[string]map[string]any{"node_modules/plain": {"version": "1.0.0"}},
 		map[string]map[string]any{"node_modules/plain": {"name": "plain", "version": "1.0.0"}})
 	o, out, _ := f.run(t)
-	if o != OK || !strings.Contains(out, "No dependency install scripts need to run.") || !strings.Contains(out, "Done.") {
-		t.Errorf("outcome %v, output:\n%s", o, out)
+	if o != OK {
+		t.Errorf("outcome %v", o)
 	}
+	mustContain(t, out, "Result: OK. No dependency has install scripts to run.", "Done.")
 	if len(f.outers) != 0 {
 		t.Error("the outer sandbox started with nothing to run")
 	}
@@ -893,9 +895,7 @@ func TestOnlyDeniedScriptsIsOK(t *testing.T) {
 	if o != OK {
 		t.Errorf("outcome %v; scripts the user denied aren't pending", o)
 	}
-	if !strings.Contains(out, "Skipped on purpose") || !strings.Contains(out, "esbuild@0.25.0") {
-		t.Errorf("denied package not reported:\n%s", out)
-	}
+	mustContain(t, out, "1 skipped (allowScripts)", "Skipped, because your package.json allowScripts denies them: esbuild@0.25.0.")
 }
 
 func TestRefusalsChangeNothing(t *testing.T) {
@@ -1006,7 +1006,7 @@ func TestGrantedVariablesReachTheOuterSandbox(t *testing.T) {
 	pol.AddPin("b", policy.Pin{Version: "1.0.0", Integrity: sri("b@1.0.0")})
 	pol.Grant("b", policy.Permissions{Env: []string{"B_SETTING", "B_MISSING"}})
 	f.project(pol, pkgSpec{name: "a", version: "1.0.0"}, pkgSpec{name: "b", version: "1.0.0"})
-	o, _, errOut := f.run(t)
+	o, out, errOut := f.run(t)
 	if o != OK {
 		t.Fatalf("outcome %v\n%s", o, errOut)
 	}
@@ -1019,9 +1019,7 @@ func TestGrantedVariablesReachTheOuterSandbox(t *testing.T) {
 			t.Errorf("%s reached the outer sandbox", k)
 		}
 	}
-	if !strings.Contains(errOut, "warning: B_MISSING is granted to b, but it isn't set in guardpm's environment") {
-		t.Errorf("stderr:\n%s", errOut)
-	}
+	mustContain(t, out, "Warnings: - B_MISSING is granted to b, but it isn't set in guardpm's environment, so they ran without it.")
 	// The plan tells each package's shim which names are its own.
 	for _, p := range seenPlan(t, f).Packages {
 		want := map[string][]string{"node_modules/a": {"A_TOKEN"}, "node_modules/b": {"B_MISSING", "B_SETTING"}}[p.Path]

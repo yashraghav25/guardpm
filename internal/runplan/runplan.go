@@ -9,10 +9,13 @@
 package runplan
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // FileName is the plan's name inside the run folder.
@@ -27,8 +30,22 @@ type Plan struct {
 	// Hardening: bubblewrap supports --disable-userns (spec D18, U2).
 	Hardening bool `json:"hardening"`
 	// ScriptTimeoutSeconds bounds each package's scripts (spec D7).
-	ScriptTimeoutSeconds int       `json:"scriptTimeoutSeconds"`
-	Packages             []Package `json:"packages"`
+	ScriptTimeoutSeconds int `json:"scriptTimeoutSeconds"`
+	// OutputDir is where the shim keeps the end of each package's script
+	// output, for the report (M25). Empty: it keeps none.
+	OutputDir string    `json:"outputDir,omitempty"`
+	Packages  []Package `json:"packages"`
+}
+
+// OutputFile is where the shim keeps the output of the package installed
+// at path ("" if the plan keeps none): one file per package, named by a
+// hash, so any install path makes a short, safe name.
+func (p *Plan) OutputFile(path string) string {
+	if p.OutputDir == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(path))
+	return filepath.Join(p.OutputDir, hex.EncodeToString(sum[:12])+".log")
 }
 
 // Package is one scripted package, as the lockfile and policy describe it.
@@ -97,4 +114,50 @@ func Read(path string) (*Plan, error) {
 		return nil, fmt.Errorf("%s: incomplete plan", path)
 	}
 	return &p, nil
+}
+
+// OutputSegment is the most an output file holds before the shim moves it
+// to OutputFile+".1" and starts afresh: the newest output, at least one
+// segment's worth, is always in the two.
+const OutputSegment = 64 << 10
+
+// maxOutputLine keeps each reported line readable.
+const maxOutputLine = 300
+
+// OutputTail is the last n lines of the output kept at path (see
+// OutputFile): its ".1" and itself, in that order. A progress bar's
+// carriage returns keep only what was shown last on the line; lines are
+// cut at maxOutputLine bytes. Nothing kept is nothing returned.
+func OutputTail(path string, n int) []string {
+	if path == "" || n <= 0 {
+		return nil
+	}
+	var data []byte
+	for _, p := range []string{path + ".1", path} {
+		b, err := os.ReadFile(p)
+		if err == nil {
+			data = append(data, b...)
+		}
+	}
+	var lines []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if i := strings.LastIndex(strings.TrimRight(line, "\r"), "\r"); i >= 0 {
+			line = line[i+1:]
+		}
+		line = strings.TrimRight(line, " \t\r")
+		if len(line) > maxOutputLine {
+			line = line[:maxOutputLine] + "…"
+		}
+		lines = append(lines, line)
+	}
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return lines
 }

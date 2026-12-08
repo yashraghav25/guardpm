@@ -30,6 +30,7 @@ import (
 	"github.com/yashraghav25/guardpm/internal/lockfile"
 	"github.com/yashraghav25/guardpm/internal/policy"
 	"github.com/yashraghav25/guardpm/internal/proxy"
+	"github.com/yashraghav25/guardpm/internal/report"
 	"github.com/yashraghav25/guardpm/internal/runlog"
 	"github.com/yashraghav25/guardpm/internal/runplan"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
@@ -98,6 +99,11 @@ type Env struct {
 	Network func() Network
 	// Random is where decoy values come from (M21); nil is crypto/rand.
 	Random io.Reader
+
+	// Version is guardpm's, for the JSON report.
+	Version string
+	// JSONFile, if set, is where the JSON report goes (--json, spec D12).
+	JSONFile string
 }
 
 // Network is the proxy as a run uses it (*proxy.Proxy).
@@ -214,18 +220,38 @@ func deniedByPath(events []proxy.Event) map[string][]string {
 
 // CI runs `guardpm ci`: the dependencies' phases, then the project's own
 // scripts (phase 5), which run only if those passed.
+//
+// Progress goes out as it happens; the results are one report at the end
+// (spec D12, M25), as text, and as JSON with --json.
 func CI(e Env, stdout, stderr io.Writer) Outcome {
+	rep := report.New(e.Version, "ci")
+	rep.Policy.File = policy.FileName
 	var inv lockfile.Inventory
-	o := e.ci(stdout, stderr, &inv)
-	return e.root(stdout, stderr, inv, o)
+	o := e.ci(stdout, stderr, &inv, rep)
+	o = e.root(stdout, stderr, inv, o, rep)
+	rep.Result, rep.ExitCode = map[Outcome]report.Result{OK: report.OK, Incomplete: report.Blocked, EnvError: report.Error}[o], int(o)
+	if o != EnvError {
+		// (An environment error has said all there is to say.)
+		report.Text(stdout, rep)
+	}
+	if e.JSONFile != "" {
+		if err := report.WriteJSON(e.JSONFile, rep); err != nil {
+			fmt.Fprintf(stderr, "guardpm ci: writing the JSON report: %v\n", err)
+			if o == OK {
+				o = EnvError
+			}
+		}
+	}
+	return o
 }
 
-// ci runs phases 0 to 4 and the policy update (spec D3); invOut is the
-// inventory once there is one.
-func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory) Outcome {
+// ci runs phases 0 to 4 and the policy update (spec D3), filling in rep;
+// invOut is the inventory once there is one.
+func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *report.Report) Outcome {
 	say := func(format string, a ...any) { fmt.Fprintf(stdout, "guardpm ci: "+format+"\n", a...) }
 	fail := func(format string, a ...any) Outcome {
-		fmt.Fprintf(stderr, "guardpm ci: "+format+"\n", a...)
+		rep.Error = fmt.Sprintf(format, a...)
+		fmt.Fprintf(stderr, "guardpm ci: %s\n", rep.Error)
 		return EnvError
 	}
 
@@ -240,15 +266,15 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory) Outcome {
 	if fi, err := e.Lstat("node_modules"); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
 		return fail("node_modules is a symlink; guardpm installs only into a real node_modules folder inside the project (spec D14). Remove the link and run again.")
 	}
-	rep := e.Doctor()
-	if rep.Failed() {
+	checks := e.Doctor()
+	if checks.Failed() {
 		var b strings.Builder
-		doctor.RenderProblems(&b, rep)
+		doctor.RenderProblems(&b, checks)
 		return fail("this machine can't run guardpm's sandboxes, so nothing was installed:\n\n%s\nRun `guardpm doctor` for the full report.", b.String())
 	}
-	if rep.Count(doctor.Warn) > 0 {
+	if checks.Count(doctor.Warn) > 0 {
 		var b strings.Builder
-		doctor.RenderProblems(&b, rep)
+		doctor.RenderProblems(&b, checks)
 		fmt.Fprintf(stderr, "guardpm ci: warning:\n%s\n", b.String())
 	}
 
@@ -272,10 +298,16 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory) Outcome {
 	*invOut = inv
 	say("fetched %s; no package code ran.", plural(len(inv.Packages), "package"))
 	decisions := decide.Decide(inv, pol)
+	rep.Totals = totals(inv, decisions)
+	for _, p := range inv.Scripted() {
+		if p.DeniedByNPM {
+			rep.SkippedByAllowScripts = append(rep.SkippedByAllowScripts, p.Name+"@"+p.Version)
+		}
+	}
 	toRun := running(inv)
 	if len(toRun) == 0 {
 		// Nothing runs, but pins of packages no longer installed still go.
-		return e.settle(stdout, stderr, inv, pol, decisions, nil, evidence{}, false, "\nNo dependency install scripts need to run.")
+		return e.settle(stderr, inv, pol, decisions, nil, evidence{}, false, rep)
 	}
 
 	// ---- phase 3: run install scripts with npm rebuild, inside the outer
@@ -329,8 +361,9 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory) Outcome {
 	// guardpm's own environment; the shim hands each package only its own.
 	outerEnv := npmSandboxEnv(runDir, e.NodeDir, e.NodeHeaders)
 	for _, name := range grantedEnv(outerEnv, e.Environ, decisions.Outer.Env) {
-		fmt.Fprintf(stderr, "guardpm ci: warning: %s is granted to %s, but it isn't set in guardpm's environment\n",
-			name, strings.Join(grantedTo(decisions, name), ", "))
+		rep.Warnings = append(rep.Warnings, report.Notice{Message: fmt.Sprintf(
+			"%s is granted to %s, but it isn't set in guardpm's environment, so they ran without it.",
+			name, strings.Join(grantedTo(decisions, name), ", "))})
 	}
 	// The outer sandbox's own decoy tokens. (Granted names can never be
 	// decoy names: the policy refuses them, D9.)
@@ -350,7 +383,9 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory) Outcome {
 	if err != nil {
 		return fail("starting the network proxy: %v", err)
 	}
-	planFile, err := runplan.Write(runDir, e.plan(decisions, logFile, sockets, homes))
+	thePlan := e.plan(decisions, logFile, sockets, homes)
+	thePlan.OutputDir = filepath.Join(runDir, "output")
+	planFile, err := runplan.Write(runDir, thePlan)
 	if err != nil {
 		return fail("writing the run plan: %v", err)
 	}
@@ -376,14 +411,18 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory) Outcome {
 	netClosed = true
 	contacted := deniedByPath(netw.Events())
 	if hosts := contacted[outerSocketID]; len(hosts) > 0 {
-		fmt.Fprintf(stderr, "guardpm ci: warning: npm itself (in the outer sandbox) tried to contact %s, which no package is allowed\n", strings.Join(hosts, ", "))
+		rep.Warnings = append(rep.Warnings, report.Notice{Package: ownerLabel(inv, outerSocketID),
+			Message: "tried to contact " + strings.Join(hosts, ", ") + ", which no package is allowed."})
 	}
 	if err != nil {
 		return fail("couldn't start the outer sandbox: %v", err)
 	}
 	// Hard blocks (D10): whatever else happened, they fail the install.
 	if watchErr != nil {
-		fmt.Fprintf(stderr, "guardpm ci: hard block: guardpm's decoy watcher failed (%v), so it can't vouch that no script read the decoy credentials. The install was stopped, and nothing was changed.\n", watchErr)
+		rep.Stopped = &report.Stop{
+			Reason: fmt.Sprintf("guardpm's decoy watcher failed: %v.", watchErr),
+			Advice: "So guardpm can't vouch that no script read the decoy credentials (spec D10), and the install was stopped. Run `guardpm ci` again.",
+		}
 		return Incomplete
 	}
 	seen := groupTouches(touches)
@@ -391,8 +430,10 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory) Outcome {
 	if what := hard[outerSocketID]; len(what) > 0 {
 		// Only npm runs there, and npm never touches these: a script got
 		// around the shim. Nothing in this run can be vouched for.
-		fmt.Fprintf(stderr, "guardpm ci: hard block: something in the outer sandbox (npm itself, or a script that got around guardpm's shim) %s. No result of this run can be trusted, so the install was stopped and nothing was changed (spec D10).\n",
-			strings.Join(what, " and "))
+		rep.Stopped = &report.Stop{
+			Reason: "a hard block in the outer sandbox, where only npm runs: something " + strings.Join(what, " and ") + ".",
+			Advice: "npm never touches these, so one of your dependencies' scripts got around guardpm's shim (spec D10). Don't use this node_modules: delete it, and review the dependencies that changed.",
+		}
 		return Incomplete
 	}
 	for _, p := range slices.Sorted(maps.Keys(hard)) {
@@ -401,7 +442,10 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory) Outcome {
 	}
 	if res.TimedOut {
 		// Nothing about this run can be vouched for: no policy changes.
-		fmt.Fprintf(stderr, "guardpm ci: install scripts were stopped after %s; everything inside the sandbox was killed.\n", res.Duration.Round(time.Second))
+		rep.Stopped = &report.Stop{
+			Reason: fmt.Sprintf("the install scripts were still running after %s, guardpm's limit for the whole `npm rebuild`.", res.Duration.Round(time.Second)),
+			Advice: "Everything inside the sandbox was killed. Each script also has its own limit (--script-timeout); look for one that never ends.",
+		}
 		return Incomplete
 	}
 	npmFailed := res.ExitCode != 0 || res.Stopped
@@ -425,42 +469,86 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory) Outcome {
 	}
 	if len(r.Problems) > 0 {
 		// The log can't be trusted, so no outcome (and no pin) comes from it.
-		fmt.Fprintf(stderr, "guardpm ci: script routing mismatch: npm finished, but guardpm can't confirm that every install script ran in its sandbox (spec D11):\n  - %s\nThis is treated as a failed install.\n",
-			strings.Join(r.Problems, "\n  - "))
+		rep.Stopped = &report.Stop{
+			Reason:  "script routing mismatch: npm finished, but guardpm can't confirm that every install script ran in its sandbox (spec D11).",
+			Details: r.Problems,
+			Advice:  "A script may have run outside guardpm's control, so the install counts as failed. Check npm with `guardpm doctor`, and run `guardpm ci` again.",
+		}
 		return Incomplete
 	}
-	if !npmFailed {
-		say("completeness check passed: %s of %s went through guardpm's shim%s.",
-			plural(r.Ran+r.OptionalFailed, "install script"), plural(r.Packages, "package"), skipped(r))
+	rep.Completeness = report.Completeness{
+		Checked: !npmFailed, Passed: !npmFailed,
+		Scripts: r.Ran + r.OptionalFailed, Packages: r.Packages,
+		Denied: r.Denied, Deferred: r.Deferred, OptionalFailed: r.OptionalFailed,
 	}
 
 	// ---- outcomes: optional packages whose scripts failed are removed, as
 	// npm ci would (D17); then the policy follows the results (D5). ----
 	outs, remove := outcomes(inv, entries, contacted, hard)
+	removed := map[string]bool{}
 	for _, p := range remove {
 		if err := e.RemovePackage(p.Path); err != nil {
 			return fail("removing the optional package %s: %v", label(p), err)
 		}
-		say("removed the optional dependency %s: its install script failed, and npm ci would remove it too (spec D17).", label(p))
+		removed[p.Path] = true
+		rep.OptionalRemoved = append(rep.OptionalRemoved, label(p))
 	}
-	summary := "\nInstall scripts were stopped part-way, so this install is incomplete."
-	if !npmFailed {
-		summary = fmt.Sprintf(
-			"\nInstall scripts ran for %s, each in its own sandbox: only its own folder writable, only the programs,\nhosts and variables its permissions allow, and decoys where secrets would be.",
-			plural(len(toRun), "package"))
+	ev := evidence{
+		tried: triedByPath(entries), contacted: contacted, hard: hard, touches: seen,
+		removed: removed, timing: timingByPath(entries),
+		output: func(path string) []string {
+			lines := runplan.OutputTail(thePlan.OutputFile(path), outputLines)
+			for i, l := range lines {
+				lines[i] = report.Clean(l)
+			}
+			return lines
+		},
 	}
-	ev := evidence{tried: triedByPath(entries), contacted: contacted, hard: hard, touches: seen}
-	return e.settle(stdout, stderr, inv, pol, decisions, outs, ev, npmFailed, summary)
+	return e.settle(stderr, inv, pol, decisions, outs, ev, npmFailed, rep)
 }
+
+// outputLines is how much of a failed package's output the report shows.
+const outputLines = 30
 
 // evidence is what a run saw each package do, by install path: what
 // Landlock refused to execute (from the shim's log), the hosts the proxy
 // refused, its hard blocks, and the decoys it touched (the proxy's and the
-// watcher's logs live on the host, out of every sandbox's reach).
+// watcher's logs live on the host, out of every sandbox's reach); and,
+// for the report, which optional packages were removed, its scripts' run
+// time, and the end of their output.
 type evidence struct {
-	tried, contacted map[string][]string
-	hard             map[string][]string // see hardBlocks
+	tried     map[string][]tried
+	contacted map[string][]string
+	hard      map[string][]string // see hardBlocks
 	touches
+	removed map[string]bool
+	timing  map[string]timing
+	output  func(path string) []string
+}
+
+// tried is a program a script couldn't run, and the approve flag that would
+// allow it ("" if none would).
+type tried struct{ path, allow string }
+
+// timing is a package's scripts' total run time, if any finished.
+type timing struct {
+	ms              int64
+	timed, timedOut bool
+}
+
+func timingByPath(entries []runlog.Entry) map[string]timing {
+	out := map[string]timing{}
+	for _, e := range entries {
+		if e.Action != runlog.Ran && e.Action != runlog.OptionalFailed {
+			continue
+		}
+		t := out[e.Path]
+		t.ms += e.DurationMs
+		t.timed = true
+		t.timedOut = t.timedOut || e.TimedOut
+		out[e.Path] = t
+	}
+	return out
 }
 
 // hardBlocks says, by owner, what each did that's a hard block (spec D10),
@@ -519,174 +607,212 @@ func ownerLabel(inv lockfile.Inventory, owner string) string {
 	return owner
 }
 
-// triedByPath collects what each package's failed scripts tried to execute
-// (recorded by the shim, spec D7), for the results.
-func triedByPath(entries []runlog.Entry) map[string][]string {
-	out := map[string][]string{}
+// triedByPath collects what each package's failed scripts tried to execute,
+// with the grant that would allow it (recorded by the shim, spec D7), for
+// the results.
+func triedByPath(entries []runlog.Entry) map[string][]tried {
+	out := map[string][]tried{}
 	for _, e := range entries {
-		for _, p := range e.TriedToExecute {
-			if !slices.Contains(out[e.Path], p) {
-				out[e.Path] = append(out[e.Path], p)
+		for i, p := range e.TriedToExecute {
+			t := tried{path: p}
+			if i < len(e.Allow) {
+				t.allow = e.Allow[i]
+			}
+			if !slices.ContainsFunc(out[e.Path], func(x tried) bool { return x.path == p }) {
+				out[e.Path] = append(out[e.Path], t)
 			}
 		}
 	}
 	return out
 }
 
-// settle applies a run's outcomes to the policy, reports them, and decides
-// the result (spec D5, D12). failed: the run already failed (npm stopped).
+// settle applies a run's outcomes to the policy, puts the results in the
+// report, and decides the result (spec D5, D12). failed: the run already
+// failed (npm stopped).
 //
 // Nothing here can add a permission: decide.Apply only pins and prunes, and
 // before writing, policy.Widens double-checks that no package's permissions
 // grew (M15 review focus).
-func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *policy.Policy,
-	plan decide.Plan, outs map[string]decide.Outcome, ev evidence, failed bool, summary string) Outcome {
+func (e Env) settle(stderr io.Writer, inv lockfile.Inventory, pol *policy.Policy,
+	plan decide.Plan, outs map[string]decide.Outcome, ev evidence, failed bool, rep *report.Report) Outcome {
 	applied := decide.Apply(plan, pol, outs)
 	blocked := failed
 	byPath := map[string]lockfile.Package{}
 	for _, p := range inv.Scripted() {
 		byPath[p.Path] = p
 	}
-	var lines, downloadAndRun []string
-	needsAttention := false
 	for _, res := range applied.Results {
 		p := byPath[res.Decision.Package.Path]
 		if !runs(p) {
-			continue // denied (listed by finish), or optional and not installed here
+			continue // denied (listed apart), or optional and not installed here
 		}
-		if perms := res.Decision.Permissions; perms.ExecOwnFiles && len(perms.Network) > 0 &&
-			!slices.Contains(downloadAndRun, p.Name) {
-			downloadAndRun = append(downloadAndRun, p.Name)
+		pkg := packageResult(res, p, ev)
+		if pkg.Verdict.NeedsAttention() && ev.output != nil {
+			pkg.Output = ev.output(p.Path)
 		}
-		line, stops := describe(res, p, outs[p.Path], ev.tried[p.Path], ev.contacted[p.Path], ev.hard[p.Path])
-		if line != "" {
-			lines = append(lines, line)
-		}
-		if stops {
+		// A failure fails the install, unless it's an optional package
+		// npm ci would remove (D17); nothing softens a violation.
+		if (pkg.Verdict.NeedsAttention() && !pkg.Removed) || pkg.Verdict == report.VerdictNotRun {
 			blocked = true
+			if pkg.Verdict.NeedsAttention() {
+				rep.Totals.NeedAttention++
+			}
 		}
-		if res.Verdict == decide.VerdictNeedsApproval || res.Verdict == decide.VerdictNeedsNewPermissions || res.Verdict == decide.VerdictBlocked {
-			needsAttention = true
+		rep.Packages = append(rep.Packages, pkg)
+		if perms := res.Decision.Permissions; perms.ExecOwnFiles && len(perms.Network) > 0 &&
+			!slices.ContainsFunc(rep.Warnings, func(n report.Notice) bool { return n.Package == pkg.Label() }) {
+			rep.Warnings = append(rep.Warnings, report.Notice{Package: pkg.Label(),
+				Message: "may both reach the network and run files from its own folder: together, that lets it download a program and run it (spec D7)."})
 		}
-	}
-	if len(lines) > 0 {
-		fmt.Fprintf(stdout, "\nResults:\n  %s\n", strings.Join(lines, "\n  "))
-	}
-	if needsAttention {
-		fmt.Fprintln(stdout, "\nReview what those packages do before allowing more: `guardpm approve <name>` grants permissions; the next `guardpm ci` checks them.")
-	}
-	for _, name := range downloadAndRun {
-		fmt.Fprintf(stdout, "\nWarning: %s may both reach the network and run files from its own folder: together, that lets it download a program and run it (spec D7).\n", name)
 	}
 	// Decoys touched without a hard block (D10): recorded, never blocking.
 	for _, owner := range slices.Sorted(maps.Keys(ev.warned)) {
-		fmt.Fprintf(stdout, "\nWarning: %s read the decoy %s. That's npm's config, which tools that run npm read legitimately, so it isn't blocked (spec D10).\n",
-			ownerLabel(inv, owner), strings.Join(ev.warned[owner], ", "))
+		rep.Warnings = append(rep.Warnings, report.Notice{Package: ownerLabel(inv, owner), Message: fmt.Sprintf(
+			"read the decoy %s. That's npm's config, which tools that run npm read legitimately, so it isn't blocked (spec D10).",
+			strings.Join(ev.warned[owner], ", "))})
 	}
 	for _, owner := range slices.Sorted(maps.Keys(ev.listed)) {
-		fmt.Fprintf(stdout, "\nNote: %s listed the decoy folder %s (informational, spec D10).\n",
-			ownerLabel(inv, owner), strings.Join(ev.listed[owner], ", "))
+		rep.Notes = append(rep.Notes, report.Notice{Package: ownerLabel(inv, owner), Message: fmt.Sprintf(
+			"listed the decoy folder %s (informational, spec D10).", strings.Join(ev.listed[owner], ", "))})
 	}
 
 	if applied.Changed() {
 		if names := policy.Widens(pol, applied.Policy); len(names) > 0 {
 			// Unreachable by design; if it ever happens, write nothing.
-			fmt.Fprintf(stderr, "guardpm ci: internal error: the policy update would widen the permissions of %s; %s was left untouched.\n",
+			rep.Error = fmt.Sprintf("internal error: the policy update would widen the permissions of %s; %s was left untouched.",
 				strings.Join(names, ", "), policy.FileName)
+			fmt.Fprintf(stderr, "guardpm ci: %s\n", rep.Error)
 			return EnvError
 		}
-		change := describeChange(applied)
-		switch {
-		case e.FrozenPolicy:
-			fmt.Fprintf(stderr, "guardpm ci: --frozen-policy: %s would change (%s), so it was left untouched and the install counts as failed. Run `guardpm ci` without --frozen-policy and commit the result.\n",
-				policy.FileName, change)
+		rep.Policy.Pinned, rep.Policy.Pruned = installedLabels(applied.Pinned), installedLabels(applied.Pruned)
+		if e.FrozenPolicy {
+			rep.Policy.State = report.PolicyWouldChange
 			blocked = true
-		default:
+		} else {
 			if err := e.WritePolicy(applied.Policy); err != nil {
-				fmt.Fprintf(stderr, "guardpm ci: writing %s: %v\n", policy.FileName, err)
+				rep.Error = fmt.Sprintf("writing %s: %v", policy.FileName, err)
+				fmt.Fprintf(stderr, "guardpm ci: %s\n", rep.Error)
 				return EnvError
 			}
-			fmt.Fprintf(stdout, "\n%s updated: %s. Review and commit it.\n", policy.FileName, change)
+			rep.Policy.State = report.PolicyUpdated
 		}
 	}
-	return finish(stdout, inv, summary, blocked)
+	if blocked {
+		return Incomplete
+	}
+	return OK
 }
 
-// describe is one package's line in the results, and whether its verdict
-// fails the install. A package that succeeded with nothing to change is
-// left out.
-func describe(res decide.Result, p lockfile.Package, o decide.Outcome, tried, contacted, hard []string) (string, bool) {
+// packageResult is one package's line in the report: its verdict and the
+// evidence for it.
+func packageResult(res decide.Result, p lockfile.Package, ev evidence) report.Package {
 	d := res.Decision
-	name := fmt.Sprintf("%-32s", d.Package.Name+"@"+d.Package.Version)
-	// Programs Landlock refused to run (spec D7) and hosts the proxy refused
-	// (D8): usually why it failed.
-	var reasons []string
-	if len(tried) > 0 {
-		reasons = append(reasons, "it tried to execute "+strings.Join(tried, ", "))
+	perms := d.Permissions
+	pkg := report.Package{
+		Name: d.Package.Name, Version: d.Package.Version, Path: d.Package.Path,
+		Status: string(d.Status), Optional: p.Optional,
+		Permissions: report.Permissions{
+			Network: orEmpty(perms.Network), BuildTools: perms.BuildTools, Env: orEmpty(perms.Env),
+			ExecOwnFiles: perms.ExecOwnFiles, Programs: orEmpty(perms.Programs),
+		},
+		Events:         orEmpty(p.Events),
+		Verdict:        report.Verdict(res.Verdict),
+		Removed:        ev.removed[p.Path],
+		HardBlocks:     ev.hard[p.Path],
+		DecoyFilesRead: ev.read[p.Path],
+		DeniedHosts:    ev.contacted[p.Path],
 	}
-	if len(contacted) > 0 {
-		reasons = append(reasons, "it tried to contact "+strings.Join(contacted, ", "))
+	if d.Status == decide.Changed {
+		for _, pin := range d.ApprovedPins {
+			if !slices.Contains(pkg.ApprovedVersions, pin.Version) {
+				pkg.ApprovedVersions = append(pkg.ApprovedVersions, pin.Version)
+			}
+		}
 	}
-	why := ""
-	if len(reasons) > 0 {
-		why = " (" + strings.Join(reasons, "; ") + ")"
+	if t, ok := ev.timing[p.Path]; ok {
+		pkg.DurationMs, pkg.Timed, pkg.TimedOut = t.ms, t.timed, t.timedOut
 	}
-	if len(hard) > 0 {
+	for _, t := range ev.tried[p.Path] {
+		pkg.TriedToExecute = append(pkg.TriedToExecute, t.path)
+		if t.allow == "" {
+			pkg.Forbidden = append(pkg.Forbidden, t.path)
+		}
+	}
+	if len(pkg.HardBlocks) > 0 {
 		// A hard block (D10), whatever its status and even if optional: no
 		// permission allows touching credentials, so nothing is pinned.
-		return name + d.Describe() + "; violation: it " + strings.Join(hard, "; it ") + why +
-			" → blocked (no permission allows this)", true
+		pkg.Verdict, pkg.Removed = report.VerdictViolation, false
+		return pkg
 	}
-	from := ""
-	if len(d.ApprovedPins) > 0 {
-		var vs []string
-		for _, pin := range d.ApprovedPins {
-			vs = append(vs, pin.Version)
-		}
-		from = " from " + strings.Join(vs, ", ")
+	if pkg.Verdict.NeedsAttention() {
+		pkg.Approve = approveCommand(pkg.Name, ev.tried[p.Path], pkg.DeniedHosts)
 	}
-	removed := ""
-	if p.Optional && o == decide.Failed && len(contacted) == 0 {
-		// D17: the install goes on without it, but the report still says
-		// whether it's "broken here" or "wants more access". A refused
-		// connection is a violation, though: being optional never softens it.
-		removed = "; it's optional, so it was removed and the install goes on"
-	}
-	stops := removed == ""
-	switch res.Verdict {
-	case decide.VerdictPinned:
-		return name + "new; passed with no permissions → pinned automatically", false
-	case decide.VerdictRepinned:
-		return name + "changed" + from + "; passed with " + d.Package.Name + "'s current permissions (" + decide.FormatPermissions(d.Permissions) + ") → re-pinned automatically", false
-	case decide.VerdictNeedsApproval:
-		return name + "new; its install scripts failed with no permissions" + why + " → needs approval" + removed, stops
-	case decide.VerdictNeedsNewPermissions:
-		return name + "changed" + from + "; failed with " + d.Package.Name + "'s current permissions (" + decide.FormatPermissions(d.Permissions) + ")" + why + " → needs new permissions" + removed, stops
-	case decide.VerdictBlocked:
-		return name + "approved; its install scripts failed" + why + " → blocked" + removed, stops
-	case decide.VerdictNotRun:
-		return name + d.Describe() + "; its install scripts didn't run or didn't finish (the install stopped first)", true
-	}
-	return "", false
+	return pkg
 }
 
-// describeChange summarises a policy update.
-func describeChange(a decide.Applied) string {
-	var parts []string
-	list := func(ins []policy.Installed) string {
-		var s []string
-		for _, in := range ins {
-			s = append(s, in.Name+"@"+in.Pin.Version)
+// approveCommand is a `guardpm approve` that grants what a package tried
+// and was refused, when some grant would: the hosts it tried to contact,
+// and the programs it tried to run. "" when no grant would.
+func approveCommand(name string, tried []tried, hosts []string) string {
+	var flags []string
+	add := func(f string) {
+		if f != "" && !slices.Contains(flags, f) {
+			flags = append(flags, f)
 		}
-		return strings.Join(s, ", ")
 	}
-	if len(a.Pinned) > 0 {
-		parts = append(parts, "pinned "+list(a.Pinned))
+	for _, h := range hosts {
+		if policy.ValidHost(h) == nil {
+			add("--net " + h)
+		}
 	}
-	if len(a.Pruned) > 0 {
-		parts = append(parts, "removed pins no longer installed: "+list(a.Pruned))
+	for _, t := range tried {
+		add(t.allow)
 	}
-	return strings.Join(parts, "; ")
+	if len(flags) == 0 {
+		return ""
+	}
+	return "guardpm approve " + name + " " + strings.Join(flags, " ")
+}
+
+// totals are the report's counts (D12): what's installed, what has
+// scripts, and the status of each package npm was to run.
+func totals(inv lockfile.Inventory, plan decide.Plan) report.Totals {
+	t := report.Totals{Installed: len(inv.Packages), WithScripts: len(inv.Scripted())}
+	byPath := map[string]lockfile.Package{}
+	for _, p := range inv.Scripted() {
+		byPath[p.Path] = p
+	}
+	for _, d := range plan.Decisions {
+		p := byPath[d.Package.Path]
+		switch {
+		case p.DeniedByNPM:
+			t.DeniedByAllowScripts++
+		case !runs(p):
+		case d.Status == decide.Approved:
+			t.Approved++
+		case d.Status == decide.Changed:
+			t.Changed++
+		default:
+			t.New++
+		}
+	}
+	return t
+}
+
+func installedLabels(ins []policy.Installed) []string {
+	out := []string{}
+	for _, in := range ins {
+		out = append(out, in.Name+"@"+in.Pin.Version)
+	}
+	return out
+}
+
+// orEmpty keeps the JSON's lists lists, never null.
+func orEmpty(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }
 
 // readPolicy loads guardpm.policy.json from the project. A missing file is an
@@ -807,7 +933,7 @@ func prepareRunDir(tempDir string) (string, error) {
 		"passwd": fmt.Sprintf("guardpm:x:%d:%d:guardpm sandbox:%s:/bin/sh\n", uid, gid, home),
 		"group":  fmt.Sprintf("guardpm:x:%d:\n", gid),
 	}
-	for _, sub := range []string{"homes", "npm-cache"} {
+	for _, sub := range []string{"homes", "npm-cache", "output"} {
 		if err := os.Mkdir(filepath.Join(dir, sub), 0o700); err != nil {
 			os.RemoveAll(dir)
 			return "", err
@@ -855,44 +981,6 @@ func running(inv lockfile.Inventory) []lockfile.Package {
 		}
 	}
 	return out
-}
-
-// skipped describes the calls the shim recorded but didn't run.
-func skipped(r routing) string {
-	var parts []string
-	if r.Denied > 0 {
-		parts = append(parts, fmt.Sprintf("%d skipped because allowScripts denies them", r.Denied))
-	}
-	if r.OptionalFailed > 0 {
-		parts = append(parts, fmt.Sprintf("%d of optional dependencies failed (D17)", r.OptionalFailed))
-	}
-	if r.Deferred > 0 {
-		parts = append(parts, fmt.Sprintf("%d of your project's own deferred", r.Deferred))
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return "; " + strings.Join(parts, ", ")
-}
-
-// finish reports the end of a run, and whether anything failed (blocked) or
-// is still left to run.
-func finish(w io.Writer, inv lockfile.Inventory, summary string, blocked bool) Outcome {
-	fmt.Fprintln(w, summary)
-	var denied []string
-	for _, p := range inv.Scripted() {
-		if p.DeniedByNPM {
-			denied = append(denied, p.Name+"@"+p.Version)
-		}
-	}
-	if len(denied) > 0 {
-		fmt.Fprintf(w, "\nSkipped on purpose, because your package.json allowScripts denies them (spec D16):\n  %s\n", strings.Join(denied, "\n  "))
-	}
-	if blocked {
-		fmt.Fprintln(w, "\nThis install is incomplete: see the results above.")
-		return Incomplete
-	}
-	return OK // phase 5 (root) says "Done."
 }
 
 func plural(n int, noun string) string {

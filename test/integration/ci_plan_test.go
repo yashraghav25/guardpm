@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yashraghav25/guardpm/internal/policy"
 	"github.com/yashraghav25/guardpm/test/harness"
@@ -198,9 +199,78 @@ func TestCIPlanShowsStatusesFromThePolicy(t *testing.T) {
 
 func mustContain(t *testing.T, s string, subs ...string) {
 	t.Helper()
+	// Runs of white space count as one space: the report wraps its lines,
+	// and aligns its tables.
+	flat := strings.Join(strings.Fields(s), " ")
 	for _, sub := range subs {
-		if !strings.Contains(s, sub) {
+		if !strings.Contains(flat, strings.Join(strings.Fields(sub), " ")) {
 			t.Errorf("output doesn't contain %q:\n%s", sub, s)
 		}
 	}
+}
+
+// M25, end to end: --json writes the same report as the text, versioned,
+// with the end of a failed script's output captured by the shim.
+func TestCIJSONReport(t *testing.T) {
+	b, _, _ := newBuilder(t)
+	proj := b.Project(harness.ProjectSpec{Deps: []string{"writes-own-dir", "needs-program"}})
+	r := b.Guardpm(guardpmBin, proj, nil, "ci", "--json", "guardpm-report.json")
+	if r.Code != 1 {
+		t.Fatalf("exit %d\n%s\n%s", r.Code, r.Stdout, r.Stderr)
+	}
+	data, err := os.ReadFile(filepath.Join(proj, "guardpm-report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep struct {
+		SchemaVersion int    `json:"schemaVersion"`
+		Result        string `json:"result"`
+		ExitCode      int    `json:"exitCode"`
+		Packages      []struct {
+			Name, Verdict  string
+			TriedToExecute []string `json:"triedToExecute"`
+			Approve        string   `json:"approve"`
+			Output         []string `json:"output"`
+		} `json:"packages"`
+	}
+	if err := json.Unmarshal(data, &rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.SchemaVersion != 1 || rep.Result != "blocked" || rep.ExitCode != 1 || len(rep.Packages) != 2 {
+		t.Fatalf("report: %s", data)
+	}
+	for _, p := range rep.Packages {
+		switch p.Name {
+		case "writes-own-dir":
+			// npm abandons the scripts still pending when one fails, so it
+			// may not have run.
+			if p.Verdict != "pinned" && p.Verdict != "not-run" {
+				t.Errorf("writes-own-dir: %+v", p)
+			}
+		case "needs-program":
+			out := strings.Join(p.Output, "\n")
+			if p.Verdict != "needs-approval" || p.Approve != "guardpm approve needs-program --allow-program nl" ||
+				!strings.Contains(out, "> postinstall:") || !strings.Contains(out, "Permission denied") {
+				t.Errorf("needs-program: %+v", p)
+			}
+		}
+	}
+	// The text says the same, with the output.
+	mustContain(t, r.Stdout, "needs-program@1.0.0 new none FAILED → needs approval", "Its last", "| > postinstall:")
+}
+
+// --script-timeout: a script that never ends is stopped at the limit given.
+func TestCIScriptTimeoutFlag(t *testing.T) {
+	b, _, _ := newBuilder(t)
+	proj := b.Project(harness.ProjectSpec{Deps: []string{"exceeds-timeout"}})
+	start := time.Now()
+	r := b.Guardpm(guardpmBin, proj, nil, "ci", "--script-timeout=3s")
+	if took := time.Since(start); took > 60*time.Second {
+		t.Errorf("took %s: the 3s limit didn't apply", took)
+	}
+	if r.Code != 1 {
+		t.Fatalf("exit %d\n%s\n%s", r.Code, r.Stdout, r.Stderr)
+	}
+	mustContain(t, r.Stdout, "exceeds-timeout@1.0.0 new none FAILED → needs approval (timed out)",
+		"It was stopped at its time limit (`--script-timeout` changes it).")
 }

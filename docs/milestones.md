@@ -602,14 +602,23 @@ Mutation-checked: 15 mutations, each caught by its test.
 
 ## Pipeline completion and UX (M24–M28)
 
-### M24 — Root project scripts
+### M24 — Root project scripts ✅
+
+**Status:** done 2026-12-08 (commit 0c35040). CI run 48105232912 is green on both runners.
+- **What it does:** once every dependency has passed, the project's own scripts run on the host through npm, in npm ci's order (`preinstall`, `install`, `postinstall`, `prepublish`, `preprepare`, `prepare`, `postprepare`, measured on npm 11). The report says they ran outside the sandbox. If any dependency didn't pass, they're reported as not run, and a failing one stops the rest (exit 1).
+- **How:** `npm run-script install` and `npm run-script prepare` run their own pre/post hooks; other events run alone.
+- **Found along the way:**
+  - npm passes `--ignore-scripts` on to the script's environment, so a nested `npm run build` would skip `prebuild`. The flag is used only to keep out hooks npm ci never runs.
+  - The implicit node-gyp step was placed after `prepare`; it now comes first.
+
+Mutation-checked: 10 mutations, each caught by its test.
 
 **Blocked by:** M15.
 **Delivers:** your own project's lifecycle scripts run after the dependencies succeed (D3, phase 5).
 
-- [ ] Runs the root's `preinstall`, `install`, `postinstall` and `prepare` on the host in npm's order, only when every dependency passed. These are the same scripts the shim deferred since M12 (`deferred-root`).
-- [ ] The report says clearly that these ran **outside the sandbox**
-- [ ] End-to-end test with a root `postinstall` marker. Not run when a dependency was blocked.
+- [x] Runs the root's `preinstall`, `install`, `postinstall` and `prepare` on the host in npm's order, only when every dependency passed. These are the same scripts the shim deferred since M12 (`deferred-root`).
+- [x] The report says clearly that these ran **outside the sandbox**
+- [x] End-to-end test with a root `postinstall` marker. Not run when a dependency was blocked.
 
 **Review focus:** the order, and that they're skipped on failure.
 **Provisional commit:** `feat(ci): run root project lifecycle scripts after sandboxed deps`

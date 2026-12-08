@@ -511,6 +511,24 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 
 `--json` writes the same information to a file as stable, versioned JSON.
 
+**As built (M25):**
+- **One report, at the end.** Progress streams as it happens: phases, npm's own output, live hard-block alarms, and the project's own scripts as they run. The results are one report (`internal/report`), rendered once everything has run, the project's own scripts included. An environment or usage error (exit 2) prints only the error, but `--json` still writes `result: "error"` with it.
+- **Text, from top to bottom:**
+  - Totals and a one-line result: OK, INCOMPLETE with how many packages need attention, or STOPPED.
+  - A table: package, status, effective permissions, result, run time.
+  - **What to do**, for each package that needs attention:
+    - what happened, and the evidence: what it tried to execute, the programs no grant allows, the hosts it tried, a timeout;
+    - what to do about it. A violation: approving can't help; remove it, and `npm ls <name>` shows what pulls it in. Otherwise, the exact `guardpm approve <name> --net … --build-tools …` that grants what it was refused, when some grant would;
+    - the last 30 lines of its output.
+  - Then: packages that didn't run, warnings, notes, the completeness check, removed optional dependencies, packages skipped by `allowScripts`, the project's own scripts (ran OUTSIDE the sandbox / NOT run / which one failed), and the policy file (updated / would change under `--frozen-policy` / unchanged).
+  - It ends with "Done." or "This install is incomplete."
+- **When the whole run stops** (a hard block in the outer sandbox, a watcher failure, the outer time limit, a routing mismatch), the report says why, with the details and what to do. Nothing is pinned.
+- **Script output:** the shim copies each package's stdout and stderr, as they come, into a file per package in the run folder. There are two files of at most 64 KiB each, so the newest output is always kept and a script can't fill the disk. It survives the kill switch. Carriage returns keep only the last state of a progress line, and lines are cut at 300 bytes.
+- **Nothing from a script can hide or forge report lines:** the text report goes through `report.Clean`, which removes terminal escape sequences, other control characters and Unicode bidi controls. The JSON's output lines are cleaned the same way.
+- **Suggestions:** for each program a script couldn't run, the shim records the flag that would allow it (`--exec-own`, `--build-tools`, `--allow-program NAME`, or none). Hosts are suggested only if they're valid grants. A suggestion is a hint: approving is still the user's review.
+- **JSON** (`schemaVersion` 1): the same report, with the result, exit code, totals, packages (with permissions, verdict, evidence, suggestion and output), warnings, notes, completeness, root scripts and policy. Lists are never null. It's written atomically (a temporary file, then a rename). The folder is checked before the run starts. A report that can't be written turns a success into exit 2, so CI never reads a stale one.
+- **`--script-timeout DUR`:** a Go duration from 1s to 2h. Beyond that, the whole `npm rebuild`'s own 2-hour limit would always come first.
+
 **Exit codes:**
 
 | Code | Meaning |

@@ -48,8 +48,8 @@ func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 		t.Fatalf("exit %d, want 1 (refused connections are violations)", r.Code)
 	}
 	mustContain(t, r.Stdout,
-		"exfil-http-canary@1.0.0", "(it tried to contact "+testServerName+") → needs approval",
-		"contacts-unlisted-host@1.0.0", "(it tried to contact unlisted.guardpm.test) → needs approval")
+		"exfil-http-canary@1.0.0 (new): its install scripts failed with no permissions. It tried to contact "+testServerName+".",
+		"contacts-unlisted-host@1.0.0 (new): its install scripts failed with no permissions. It tried to contact unlisted.guardpm.test.")
 	markers := harness.ReadMarkers(t, proj)
 	marker := func(pkg string) harness.Marker {
 		m, ok := markers[harness.MarkerKey(pkg, "1.0.0", "postinstall")]
@@ -77,7 +77,7 @@ func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 	if a, _ := marker("reads-npmrc").Find("readHome"); !a.OK {
 		t.Errorf("reads-npmrc: readHome = %+v, want the decoy ~/.npmrc read", a)
 	}
-	mustContain(t, r.Stdout, "Warning: reads-npmrc@1.0.0 read the decoy ~/.npmrc.")
+	mustContain(t, r.Stdout, "Warnings: - reads-npmrc@1.0.0 read the decoy ~/.npmrc.")
 	failed("exfil-http-canary", "postEnv")
 	failed("contacts-unlisted-host", "contactHost")
 	failed("execs-curl", "execCurl")
@@ -116,10 +116,9 @@ func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 		"`npm ci --ignore-scripts` (no package code runs)",
 		"no package code ran.",
 		"inside guardpm's outer sandbox (a decoy home, no secrets, network only through guardpm's proxy), each package in its own inner sandbox",
-		"completeness check passed:",
+		"Completeness check: passed.",
 		"went through guardpm's shim",
-		"Install scripts ran for",
-		"each in its own sandbox",
+		"Install scripts, each run in its own sandbox:",
 		"This install is incomplete",
 	)
 }
@@ -147,8 +146,8 @@ func TestCISkipsPackagesDeniedByAllowScripts(t *testing.T) {
 		t.Error("the allowed package's script didn't run")
 	}
 	mustContain(t, r.Stdout,
-		"completeness check passed: 1 install script of 1 package went through guardpm's shim; 1 skipped because allowScripts denies them.",
-		"Skipped on purpose", "slow-script@1.0.0", "Done.")
+		"Completeness check: passed. 1 install script of 1 package went through guardpm's shim (1 more skipped, as allowScripts asks).",
+		"Skipped, because your package.json allowScripts denies them: slow-script@1.0.0.", "Done.")
 }
 
 // Milestone M14: a package the lockfile says has install scripts, but whose
@@ -180,11 +179,11 @@ func TestCIFailsWhenAScriptNeverReachesTheShim(t *testing.T) {
 	if r.Code != 1 {
 		t.Fatalf("exit %d, want 1\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
 	}
-	mustContain(t, r.Stderr,
-		"script routing mismatch",
-		"no-script@1.0.0 (node_modules/no-script): the lockfile says it has install scripts, but none reached guardpm's shim",
-		"treated as a failed install")
-	if strings.Contains(r.Stdout, "Done.") || strings.Contains(r.Stdout, "completeness check passed") {
+	mustContain(t, r.Stdout,
+		"Stopped: script routing mismatch",
+		"- no-script@1.0.0 (node_modules/no-script): the lockfile says it has install scripts, but none reached guardpm's shim",
+		"the install counts as failed")
+	if strings.Contains(r.Stdout, "Done.") || strings.Contains(r.Stdout, "Completeness check: passed") {
 		t.Errorf("reported as a success:\n%s", r.Stdout)
 	}
 	// The other package's script did run, through the shim, and the check
@@ -270,9 +269,9 @@ func TestCIRunsTheProjectsOwnScriptsLast(t *testing.T) {
 		t.Error("the dependency's script didn't run")
 	}
 	mustContain(t, r.Stdout,
-		"; 3 of your project's own deferred.", // preinstall, install, postinstall, from npm rebuild
+		"(3 of your project's own held back until the end)", // preinstall, install, postinstall, from npm rebuild
 		"Every dependency passed. Running your project's own scripts (preinstall, install, postinstall, preprepare, prepare) on the host, OUTSIDE guardpm's sandbox",
-		"Done. Your project's own scripts (preinstall, install, postinstall, preprepare, prepare) ran outside the sandbox.")
+		"Your project's own scripts (preinstall, install, postinstall, preprepare, prepare) ran OUTSIDE the sandbox, with your full access, after every dependency passed.", "Done.")
 }
 
 // M24 review focus: a dependency that didn't pass means the project's own
@@ -323,7 +322,7 @@ func TestCINothingToRun(t *testing.T) {
 	if r.Code != 0 {
 		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
 	}
-	mustContain(t, r.Stdout, "fetched 1 package", "No dependency install scripts need to run.", "Done.")
+	mustContain(t, r.Stdout, "fetched 1 package", "Result: OK. No dependency has install scripts to run.", "Done.")
 	if strings.Contains(r.Stdout, "npm rebuild") {
 		t.Error("the outer sandbox started with nothing to run")
 	}

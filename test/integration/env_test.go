@@ -20,7 +20,7 @@ func TestCIEnvironmentGrant(t *testing.T) {
 	if r.Code != 1 {
 		t.Fatalf("deny-all: exit %d, want 1\n%s\n%s", r.Code, r.Stdout, r.Stderr)
 	}
-	mustContain(t, r.Stdout, "needs-env@1.0.0", "new; its install scripts failed with no permissions → needs approval")
+	mustContain(t, r.Stdout, "needs-env@1.0.0 (new): its install scripts failed with no permissions.")
 	// The variable was in guardpm's environment, but no grant: not passed on.
 	if a, _ := harness.ReadMarkers(t, proj)[harness.MarkerKey("needs-env", "1.0.0", "postinstall")].Find("requireEnv"); a.OK || !strings.Contains(a.Detail, "FIXTURE_SETTING is not set") {
 		t.Errorf("requireEnv = %+v, want FIXTURE_SETTING missing without a grant", a)
@@ -44,7 +44,8 @@ func TestCIEnvironmentGrant(t *testing.T) {
 
 	// A grant that isn't set in guardpm's environment is reported.
 	r = b.Guardpm(guardpmBin, proj, nil, "ci")
-	if r.Code != 1 || !strings.Contains(r.Stderr, "warning: FIXTURE_SETTING is granted to needs-env, but it isn't set in guardpm's environment") {
+	if r.Code != 1 {
 		t.Errorf("unset grant: exit %d\n%s", r.Code, r.Stderr)
 	}
+	mustContain(t, r.Stdout, "Warnings: - FIXTURE_SETTING is granted to needs-env, but it isn't set in guardpm's environment, so they ran without it.")
 }
