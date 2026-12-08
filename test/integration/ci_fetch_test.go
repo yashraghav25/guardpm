@@ -20,10 +20,12 @@ import (
 // package folder writable. Permissions arrive from M15 on, so every package
 // runs with none.
 
-// scriptsThatNeedNoPermissions are the fixtures that succeed with deny-all.
-// The rest need a grant (downloads-binary: network; needs-env: env), fail on
+// needPermissionsOrFail are the fixtures that don't succeed with deny-all:
+// they need a grant (downloads-binary: network; needs-env: env; the native
+// addons: buildTools; runs-own-script: execOwnFiles, from M17), fail on
 // purpose (optional-fails), or never end (exceeds-timeout).
-var needPermissionsOrFail = []string{"downloads-binary", "needs-env", "exceeds-timeout"}
+var needPermissionsOrFail = []string{"downloads-binary", "needs-env", "exceeds-timeout",
+	"native-addon", "native-addon-with-postinstall", "runs-own-script"}
 
 func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 	b, srv, _ := newBuilder(t)
@@ -68,6 +70,10 @@ func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 	failed("exfil-http-canary", "postHomeFile")
 	failed("contacts-unlisted-host", "contactHost")
 	failed("execs-curl", "execCurl")
+	// ...and curl never even started: Landlock refused to execute it (M17).
+	if a, _ := marker("execs-curl").Find("execCurl"); !strings.Contains(a.Detail, "EACCES") {
+		t.Errorf("execCurl = %+v, want EACCES (curl isn't on the allowlist)", a)
+	}
 	if reqs := srv.Requests(); len(reqs) != 0 {
 		t.Errorf("the test server was contacted from inside the sandbox: %+v", reqs)
 	}
@@ -183,6 +189,20 @@ func TestCIFailsWhenAScriptNeverReachesTheShim(t *testing.T) {
 func TestCIBuildsNativeAddonsOffline(t *testing.T) {
 	b, _, _ := newBuilder(t)
 	proj := b.Project(harness.ProjectSpec{Deps: []string{"native-addon", "native-addon-with-postinstall", "runs-own-script", "devnull-redirects", "reads-own-deps"}})
+	// The grants these need (M17): approve sees binding.gyp packages only
+	// once they're installed.
+	if r := b.Npm(proj, "ci", "--ignore-scripts"); r.Code != 0 {
+		t.Fatal(r.Stderr)
+	}
+	for _, args := range [][]string{
+		{"approve", "native-addon", "--build-tools"},
+		{"approve", "native-addon-with-postinstall", "--build-tools"},
+		{"approve", "runs-own-script", "--exec-own"},
+	} {
+		if r := b.Guardpm(guardpmBin, proj, nil, args...); r.Code != 0 {
+			t.Fatalf("%v: exit %d\n%s", args, r.Code, r.Stderr)
+		}
+	}
 	r := b.Guardpm(guardpmBin, proj, nil, "ci")
 	if r.Code != 0 {
 		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)

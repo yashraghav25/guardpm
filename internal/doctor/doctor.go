@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yashraghav25/guardpm/internal/landlock"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
 
@@ -261,6 +262,15 @@ func (c *checker) landlock() {
 			Detail: "not available: " + err.Error(),
 			Cause:  "guardpm uses Landlock to limit which programs scripts can run and where they can write (spec D7); it needs Linux 5.13+ with Landlock enabled",
 			Fix:    "use a newer kernel, or add landlock to the kernel's lsm= boot parameter"})
+		return
+	}
+	if abi < landlock.MinWriteABI {
+		// Under ABI 1, restricting writes would also refuse every rename
+		// between folders, so only program rules apply (see landlock.Applied).
+		c.add(Result{Name: nameLandlock, Status: Warn,
+			Detail: fmt.Sprintf("ABI %d: programs are restricted, but writes are limited by the sandbox's mounts alone", abi),
+			Cause:  fmt.Sprintf("Landlock's write rules need ABI %d (Linux 5.19+) to allow renames inside a script's own folder", landlock.MinWriteABI),
+			Fix:    "a newer kernel adds the second layer; the sandbox's read-only mounts already stop writes outside the package's folder"})
 		return
 	}
 	c.add(Result{Name: nameLandlock, Status: OK, Detail: fmt.Sprintf("ABI %d", abi)})

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yashraghav25/guardpm/internal/allow"
 	"github.com/yashraghav25/guardpm/internal/runlog"
 	"github.com/yashraghav25/guardpm/internal/runplan"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
@@ -110,6 +111,22 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return refuseAndRecord("finding guardpm's own binary: %v", err)
 	}
+	// The programs it may run and where it may write, from its permissions
+	// (spec D7, M17). __exec applies them with Landlock inside the sandbox.
+	layout := allow.Layout{NodeDir: plan.NodeDir, ProjectDir: plan.ProjectDir, PackageDir: wd}
+	perms := id.Package.Permissions
+	rules, err := allow.For(allow.OS{}, allow.Grants{BuildTools: perms.BuildTools, ExecOwnFiles: perms.ExecOwnFiles}, layout)
+	if err != nil {
+		return refuseAndRecord("%v", err)
+	}
+	command := []string{sandbox.InsideSelf, "__exec"}
+	for _, p := range rules.Exec {
+		command = append(command, "--exec", p)
+	}
+	for _, p := range rules.Write {
+		command = append(command, "--write", p)
+	}
+	command = append(command, "--", "/bin/sh", "-c", script)
 	in := sandbox.Inner{
 		NodeModules: filepath.Join(plan.ProjectDir, "node_modules"),
 		PackageDir:  wd,
@@ -118,7 +135,7 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 		Hardening:   plan.Hardening,
 		Env:         npmVariables(os.Environ()),
 		Path:        os.Getenv("PATH"), // npm's, for this script (see sandbox.Inner.Path)
-		Command:     []string{sandbox.InsideSelf, "__exec", "--", "/bin/sh", "-c", script},
+		Command:     command,
 	}
 	bwargs, err := in.Args()
 	if err != nil {
@@ -129,7 +146,8 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 		return refuseAndRecord("bubblewrap isn't available inside the outer sandbox: %v", err)
 	}
 	timeout := time.Duration(plan.ScriptTimeoutSeconds) * time.Second
-	res, err := sandbox.Run(bwrap, bwargs, timeout, stdout, stderr)
+	errTail := &tail{max: 64 << 10} // to explain a failure afterwards
+	res, err := sandbox.Run(bwrap, bwargs, timeout, stdout, io.MultiWriter(stderr, errTail))
 	if err != nil {
 		return refuseAndRecord("starting %s@%s's sandbox: %v", entry.Name, entry.Version, err)
 	}
@@ -138,6 +156,15 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "guardpm: %s@%s %s was stopped after %s (its time limit); everything it started was killed\n",
 			entry.Name, entry.Version, entry.Event, timeout)
 		code = timeoutExit
+	}
+	if code != 0 {
+		// Name any program Landlock kept it from running, and the grant
+		// that would allow it (spec D7: "tried to execute <file>").
+		entry.TriedToExecute = triedToExecute(errTail.String(), wd, os.Getenv("PATH"), rules)
+		for _, p := range entry.TriedToExecute {
+			fmt.Fprintf(stderr, "guardpm: %s@%s tried to execute %s, which its permissions don't allow: %s\n",
+				entry.Name, entry.Version, p, grantHint(allow.Classify(allow.OS{}, layout, p), entry.Name))
+		}
 	}
 	entry.DurationMs, entry.ExitCode, entry.TimedOut = res.Duration.Milliseconds(), code, res.TimedOut
 	action := runlog.Ran

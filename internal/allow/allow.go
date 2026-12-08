@@ -1,0 +1,211 @@
+// Package allow builds a script's Landlock rules from its package's
+// permissions (spec D7, milestone M17): which programs may run, and where it
+// may write.
+//
+// Landlock rules attach to files, not names, so every program is resolved
+// to its real path at run time (/bin/sh → /usr/bin/dash, cc →
+// /etc/alternatives/cc → /usr/bin/x86_64-linux-gnu-gcc-13), and each
+// binary's ELF loader is allowed with it: without its loader no
+// dynamically linked program, node included, can start (M2 T1).
+package allow
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// Default programs every script may run (spec D7).
+var Default = []string{
+	"node", "sh", "cat", "cp", "mv", "rm", "mkdir", "ln", "chmod", "ls",
+	"echo", "test", "sed", "grep", "tar", "gzip", "uname", "env", "which",
+}
+
+// required programs: without them no script can run at all, so failing to
+// find one is an error rather than a smaller allowlist.
+var required = []string{"node", "sh"}
+
+// BuildTools are what `--build-tools` adds (spec D7): compilers, the
+// assembler and linker, make, python3 (for gyp), ar and pkg-config, plus
+// touch, which node-gyp's generated Makefiles run (found in M17).
+var BuildTools = []string{
+	"gcc", "g++", "cc", "c++", "ld", "as", "make", "python3", "ar", "pkg-config", "touch", "printf",
+}
+
+// compilerDirs hold the programs gcc runs itself (cc1, cc1plus, collect2,
+// lto-wrapper): Debian/Ubuntu use /usr/libexec/gcc, others /usr/lib/gcc.
+var compilerDirs = []string{"/usr/libexec/gcc", "/usr/lib/gcc"}
+
+// systemDirs are where programs are looked up: node's folder, then the
+// system's. Never the script's PATH: a package can put a "cat" of its own
+// into node_modules/.bin, and allowing that would allow the package's code.
+func systemDirs(nodeDir string) []string {
+	return []string{nodeDir, "/usr/local/bin", "/usr/bin", "/bin"}
+}
+
+// FS is the filesystem as resolution needs it.
+type FS interface {
+	// Realpath resolves every symlink; an error if p doesn't exist.
+	Realpath(p string) (string, error)
+	// IsExecutableFile: p is a regular file with an execute bit.
+	IsExecutableFile(p string) bool
+	// IsDir: p is a directory.
+	IsDir(p string) bool
+	// Interpreter is an ELF binary's program interpreter (PT_INTERP), ""
+	// for static binaries and non-ELF files (scripts: their #! interpreter
+	// is a program on the list in its own right).
+	Interpreter(p string) (string, error)
+}
+
+// Grants are the permissions that change the rules (policy.Permissions).
+type Grants struct {
+	BuildTools   bool
+	ExecOwnFiles bool
+}
+
+// Layout is where things are for one script.
+type Layout struct {
+	NodeDir    string // folder holding node
+	ProjectDir string
+	PackageDir string // the package's own folder: writable, and executable with ExecOwnFiles
+}
+
+// Rules is a script's Landlock allowlist.
+type Rules struct {
+	Exec  []string // real paths of files, or directories (everything beneath)
+	Write []string
+}
+
+// For builds the rules for one script.
+func For(fsys FS, g Grants, l Layout) (Rules, error) {
+	var r Rules
+	add := func(p string) {
+		if !slices.Contains(r.Exec, p) {
+			r.Exec = append(r.Exec, p)
+		}
+	}
+	for _, name := range Default {
+		p, ok := find(fsys, name, l.NodeDir)
+		if !ok {
+			if slices.Contains(required, name) {
+				return Rules{}, fmt.Errorf("allow: can't find %s in %s", name, strings.Join(systemDirs(l.NodeDir), ":"))
+			}
+			continue
+		}
+		add(p)
+	}
+	if g.BuildTools {
+		for _, p := range buildTools(fsys, l) {
+			add(p)
+		}
+	}
+	if g.ExecOwnFiles {
+		add(l.PackageDir)
+	}
+	// Each binary's loader, resolved. (Directories are left out: their
+	// binaries, such as gcc's cc1, use the same system loader as the
+	// compiler driver that's on the list with them.)
+	for _, p := range slices.Clone(r.Exec) {
+		if fsys.IsDir(p) {
+			continue
+		}
+		interp, err := fsys.Interpreter(p)
+		if err != nil {
+			return Rules{}, fmt.Errorf("allow: reading %s: %w", p, err)
+		}
+		if interp == "" {
+			continue
+		}
+		real, err := fsys.Realpath(interp)
+		if err != nil {
+			return Rules{}, fmt.Errorf("allow: %s's loader %s: %w", p, interp, err)
+		}
+		add(real)
+	}
+	r.Write = []string{l.PackageDir, "/tmp", "/dev/null"}
+	return r, nil
+}
+
+// buildTools resolves the --build-tools programs: the toolchain, gcc's own
+// helper programs, and npm's node-gyp launcher (npm runs the implicit
+// `node-gyp rebuild` through it, M1) plus node-gyp itself, both npm's copy
+// and any in the project's node_modules/.bin.
+func buildTools(fsys FS, l Layout) []string {
+	var out []string
+	for _, name := range BuildTools {
+		if p, ok := find(fsys, name, l.NodeDir); ok {
+			out = append(out, p)
+		}
+	}
+	for _, d := range compilerDirs {
+		if real, err := fsys.Realpath(d); err == nil && fsys.IsDir(real) {
+			out = append(out, real)
+		}
+	}
+	if npm, ok := npmRoot(fsys, l.NodeDir); ok {
+		for _, d := range []string{
+			filepath.Join(npm, "node_modules/@npmcli/run-script/lib/node-gyp-bin"),
+			filepath.Join(npm, "node_modules/node-gyp/bin"),
+		} {
+			if real, err := fsys.Realpath(d); err == nil && fsys.IsDir(real) {
+				out = append(out, real)
+			}
+		}
+	}
+	if real, err := fsys.Realpath(filepath.Join(l.ProjectDir, "node_modules/.bin/node-gyp")); err == nil && fsys.IsExecutableFile(real) {
+		out = append(out, real)
+	}
+	return out
+}
+
+// find looks name up in the system folders and resolves it.
+func find(fsys FS, name, nodeDir string) (string, bool) {
+	for _, dir := range systemDirs(nodeDir) {
+		real, err := fsys.Realpath(filepath.Join(dir, name))
+		if err == nil && fsys.IsExecutableFile(real) {
+			return real, true
+		}
+	}
+	return "", false
+}
+
+// npmRoot is npm's own folder: node's folder holds an `npm` link to
+// <root>/bin/npm-cli.js.
+func npmRoot(fsys FS, nodeDir string) (string, bool) {
+	real, err := fsys.Realpath(filepath.Join(nodeDir, "npm"))
+	if err != nil || filepath.Base(filepath.Dir(real)) != "bin" {
+		return "", false
+	}
+	return filepath.Dir(filepath.Dir(real)), true
+}
+
+// Covers reports whether exec allows running p (a real path).
+func (r Rules) Covers(p string) bool {
+	for _, e := range r.Exec {
+		if p == e || strings.HasPrefix(p, e+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// Kind says which grant would allow running p, for the report.
+type Kind int
+
+const (
+	Other     Kind = iota // nothing guardpm offers: only the default programs run
+	OwnFile               // in the package's own folder: --exec-own
+	BuildTool             // a compiler or build tool: --build-tools
+)
+
+// Classify says which grant would allow running p (a real path).
+func Classify(fsys FS, l Layout, p string) Kind {
+	if p == l.PackageDir || strings.HasPrefix(p, l.PackageDir+"/") {
+		return OwnFile
+	}
+	if (Rules{Exec: buildTools(fsys, l)}).Covers(p) {
+		return BuildTool
+	}
+	return Other
+}

@@ -154,7 +154,7 @@ func TestShimKeepsNestedPackagesReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := e.call(outsider, "1.0.0", e.pkg.Integrity,
-		"touch own.txt && if touch node_modules/no-script/pwned.txt; then echo NESTED-WRITABLE; fi")
+		"echo own > own.txt && if (echo x > node_modules/no-script/pwned.txt) 2>/dev/null; then echo NESTED-WRITABLE; fi")
 	if r.Code != 0 {
 		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
 	}
@@ -162,7 +162,7 @@ func TestShimKeepsNestedPackagesReadOnly(t *testing.T) {
 		t.Errorf("the package couldn't write its own folder: %v", err)
 	}
 	if strings.Contains(r.Stdout, "NESTED-WRITABLE") {
-		t.Error("touch into the nested package succeeded inside the sandbox")
+		t.Error("a write into the nested package succeeded inside the sandbox")
 	}
 	if _, err := os.Stat(filepath.Join(nested, "pwned.txt")); !os.IsNotExist(err) {
 		t.Error("the script wrote into a nested package on the host")
@@ -184,7 +184,7 @@ func TestShimOptionalFailures(t *testing.T) {
 
 	// Its time limit: the install fails, as for any package.
 	start := time.Now()
-	r := e.call(outsider, "1.0.0", e.pkg.Integrity, "sleep 30")
+	r := e.call(outsider, "1.0.0", e.pkg.Integrity, "node -e 'setTimeout(() => {}, 30000)'")
 	if r.Code != 124 || time.Since(start) > 15*time.Second {
 		t.Errorf("timed out: exit %d after %s, want 124 at the limit\nstderr: %s", r.Code, time.Since(start), r.Stderr)
 	}
@@ -194,7 +194,7 @@ func TestShimOptionalFailures(t *testing.T) {
 		t.Errorf("own failure: exit %d, stderr %q", r.Code, r.Stderr)
 	}
 	// Its next script doesn't run.
-	r = e.call(outsider, "1.0.0", e.pkg.Integrity, "touch ran-anyway")
+	r = e.call(outsider, "1.0.0", e.pkg.Integrity, "echo > ran-anyway")
 	if r.Code != 0 {
 		t.Errorf("after the failure: exit %d, stderr %q", r.Code, r.Stderr)
 	}

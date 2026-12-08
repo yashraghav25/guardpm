@@ -1,0 +1,194 @@
+package allow
+
+import (
+	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// fakeFS: links (symlinks), files (executables, with their ELF loader;
+// "" for scripts and static binaries), dirs.
+type fakeFS struct {
+	links map[string]string
+	files map[string]string
+	dirs  map[string]bool
+}
+
+func (f fakeFS) Realpath(p string) (string, error) {
+	for range 10 {
+		if t, ok := f.links[p]; ok {
+			if !filepath.IsAbs(t) {
+				t = filepath.Join(filepath.Dir(p), t) // relative, like npm's .bin links
+			}
+			p = t
+			continue
+		}
+		if _, ok := f.files[p]; ok || f.dirs[p] {
+			return p, nil
+		}
+		return "", errors.New("no such file: " + p)
+	}
+	return "", errors.New("too many links")
+}
+func (f fakeFS) IsExecutableFile(p string) bool { _, ok := f.files[p]; return ok }
+func (f fakeFS) IsDir(p string) bool            { return f.dirs[p] }
+func (f fakeFS) Interpreter(p string) (string, error) {
+	return f.files[p], nil
+}
+
+const loader = "/lib64/ld-linux-x86-64.so.2"
+const realLoader = "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"
+
+// ubuntu is a system like the CI runners: node outside /usr, programs in
+// /usr/bin reached through /bin and /etc/alternatives.
+func ubuntu() fakeFS {
+	f := fakeFS{
+		links: map[string]string{
+			loader:                            realLoader,
+			"/usr/bin/sh":                     "/usr/bin/dash",
+			"/bin/sh":                         "/usr/bin/dash",
+			"/usr/bin/cc":                     "/etc/alternatives/cc",
+			"/etc/alternatives/cc":            "/usr/bin/x86_64-linux-gnu-gcc-13",
+			"/usr/bin/gcc":                    "/usr/bin/x86_64-linux-gnu-gcc-13",
+			"/usr/bin/which":                  "/usr/bin/which.debianutils",
+			"/opt/node/bin/npm":               "/opt/node/lib/node_modules/npm/bin/npm-cli.js",
+			"/app/node_modules/.bin/node-gyp": "../node-gyp/bin/node-gyp.js",
+		},
+		files: map[string]string{
+			realLoader:                         "",
+			"/opt/node/bin/node":               loader,
+			"/usr/bin/dash":                    loader,
+			"/usr/bin/cat":                     loader,
+			"/usr/bin/env":                     loader,
+			"/usr/bin/which.debianutils":       "", // a sh script
+			"/usr/bin/x86_64-linux-gnu-gcc-13": loader,
+			"/usr/bin/make":                    loader,
+			"/usr/bin/curl":                    loader, // installed, never allowed
+			"/opt/node/lib/node_modules/npm/bin/npm-cli.js": "",
+			"/app/node_modules/node-gyp/bin/node-gyp.js":    "",
+			"/app/node_modules/.bin/cat":                    "", // a package's own "cat": never allowed
+		},
+		dirs: map[string]bool{
+			"/usr/libexec/gcc": true,
+			"/opt/node/lib/node_modules/npm/node_modules/@npmcli/run-script/lib/node-gyp-bin": true,
+			"/app/node_modules/esbuild": true,
+		},
+	}
+	return f
+}
+
+var layout = Layout{NodeDir: "/opt/node/bin", ProjectDir: "/app", PackageDir: "/app/node_modules/esbuild"}
+
+func TestDenyAll(t *testing.T) {
+	r, err := For(ubuntu(), Grants{}, layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/opt/node/bin/node", "/usr/bin/dash", "/usr/bin/cat", "/usr/bin/env", "/usr/bin/which.debianutils", realLoader}
+	if !slices.Equal(r.Exec, want) {
+		t.Errorf("exec =\n %v\nwant\n %v", r.Exec, want)
+	}
+	if !slices.Equal(r.Write, []string{"/app/node_modules/esbuild", "/tmp", "/dev/null"}) {
+		t.Errorf("write = %v", r.Write)
+	}
+	for _, p := range []string{"/usr/bin/curl", "/usr/bin/x86_64-linux-gnu-gcc-13", "/usr/bin/make", "/app/node_modules/esbuild/install.sh", "/app/node_modules/.bin/cat", "/usr/libexec/gcc/cc1"} {
+		if r.Covers(p) {
+			t.Errorf("deny-all allows %s", p)
+		}
+	}
+}
+
+func TestBuildTools(t *testing.T) {
+	r, err := For(ubuntu(), Grants{BuildTools: true}, layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{
+		"/usr/bin/x86_64-linux-gnu-gcc-13", // gcc and cc, through /etc/alternatives
+		"/usr/bin/make",
+		"/usr/libexec/gcc/x86_64-linux-gnu/13/cc1", // beneath gcc's own folder
+		"/opt/node/lib/node_modules/npm/node_modules/@npmcli/run-script/lib/node-gyp-bin/node-gyp",
+		"/app/node_modules/node-gyp/bin/node-gyp.js",
+	} {
+		if !r.Covers(p) {
+			t.Errorf("--build-tools doesn't allow %s", p)
+		}
+	}
+	if r.Covers("/usr/bin/curl") || r.Covers("/app/node_modules/esbuild/install.sh") {
+		t.Error("--build-tools allows more than build tools")
+	}
+	if n := strings.Count(strings.Join(r.Exec, "\n"), "x86_64-linux-gnu-gcc-13"); n != 1 {
+		t.Errorf("gcc listed %d times", n)
+	}
+}
+
+func TestExecOwnFiles(t *testing.T) {
+	r, err := For(ubuntu(), Grants{ExecOwnFiles: true}, layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Covers("/app/node_modules/esbuild/install.sh") || !r.Covers("/app/node_modules/esbuild/bin/tool") {
+		t.Error("--exec-own doesn't allow the package's own files")
+	}
+	for _, p := range []string{"/app/node_modules/esbuild-evil/x", "/app/node_modules/other/x", "/app/node_modules/esbuild"} {
+		if p != layout.PackageDir && r.Covers(p) {
+			t.Errorf("--exec-own allows %s", p)
+		}
+	}
+}
+
+func TestRequiredPrograms(t *testing.T) {
+	f := ubuntu()
+	delete(f.files, "/opt/node/bin/node")
+	if _, err := For(f, Grants{}, layout); err == nil || !strings.Contains(err.Error(), "can't find node") {
+		t.Errorf("err = %v", err)
+	}
+	f = ubuntu()
+	delete(f.files, realLoader)
+	if _, err := For(f, Grants{}, layout); err == nil || !strings.Contains(err.Error(), "loader") {
+		t.Errorf("a missing loader: err = %v", err)
+	}
+}
+
+// Programs come from the system folders, never from a package: a "cat" a
+// package puts on PATH through node_modules/.bin stays unrunnable.
+func TestOnlySystemFolders(t *testing.T) {
+	f := ubuntu()
+	delete(f.files, "/usr/bin/cat")
+	r, err := For(f, Grants{}, layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Covers("/app/node_modules/.bin/cat") || slices.ContainsFunc(r.Exec, func(p string) bool { return strings.Contains(p, "node_modules") }) {
+		t.Errorf("exec = %v", r.Exec)
+	}
+}
+
+func TestCovers(t *testing.T) {
+	r := Rules{Exec: []string{"/usr/bin/cat", "/opt/pkg"}}
+	for p, want := range map[string]bool{
+		"/usr/bin/cat": true, "/usr/bin/cat2": false, "/usr/bin/ca": false,
+		"/opt/pkg": true, "/opt/pkg/x": true, "/opt/pkg2/x": false, "/opt": false,
+	} {
+		if r.Covers(p) != want {
+			t.Errorf("Covers(%s) = %v", p, !want)
+		}
+	}
+}
+
+func TestClassify(t *testing.T) {
+	f := ubuntu()
+	for p, want := range map[string]Kind{
+		"/app/node_modules/esbuild/install.sh":     OwnFile,
+		"/usr/bin/x86_64-linux-gnu-gcc-13":         BuildTool,
+		"/usr/libexec/gcc/x86_64-linux-gnu/13/cc1": BuildTool,
+		"/usr/bin/curl":                      Other,
+		"/app/node_modules/other/install.sh": Other,
+	} {
+		if got := Classify(f, layout, p); got != want {
+			t.Errorf("Classify(%s) = %v, want %v", p, got, want)
+		}
+	}
+}

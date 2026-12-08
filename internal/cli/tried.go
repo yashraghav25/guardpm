@@ -1,0 +1,111 @@
+package cli
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/yashraghav25/guardpm/internal/allow"
+)
+
+// tail keeps the last max bytes written to it.
+type tail struct {
+	buf []byte
+	max int
+}
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.buf = append(t.buf, p...)
+	if over := len(t.buf) - t.max; over > 0 {
+		t.buf = t.buf[over:]
+	}
+	return len(p), nil
+}
+
+func (t *tail) String() string { return string(t.buf) }
+
+// How shells, make and node report an exec Landlock refused (EACCES):
+//
+//	sh: 1: ./install.sh: Permission denied     (dash, bash, make: "<cmd>: Permission denied")
+//	Error: spawn cc EACCES                     (node's child_process)
+var (
+	shellDenied = regexp.MustCompile(`(?m)(?:^|[\s:])([^\s:'"` + "`" + `]+): Permission denied`)
+	spawnDenied = regexp.MustCompile(`spawn(?:Sync)? (\S+) EACCES`)
+	// Shells' and tools' wording for a write they couldn't make.
+	writeFailure = regexp.MustCompile(`(?i)can(?:no|')t (?:create|open|touch|remove|write)`)
+)
+
+// triedToExecute finds the programs a failed script's error output says it
+// couldn't run, keeping those that exist and that the rules don't allow: an
+// exec Landlock refused. Relative paths are the script's folder's, bare
+// names are looked up on the script's PATH (as its shell did). Real paths,
+// sorted, without duplicates.
+//
+// It reads the script's own output, so a script could make it name files
+// it never tried; that only changes what the report suggests, never what
+// runs.
+func triedToExecute(output, wd, path string, rules allow.Rules) []string {
+	var names []string
+	for _, line := range strings.Split(output, "\n") {
+		if writeFailure.MatchString(line) {
+			continue // "sh: 1: cannot create x: Permission denied" is a write
+		}
+		for _, re := range []*regexp.Regexp{shellDenied, spawnDenied} {
+			for _, m := range re.FindAllStringSubmatch(line, -1) {
+				names = append(names, m[1])
+			}
+		}
+	}
+	var out []string
+	for _, name := range names {
+		p, ok := resolveProgram(name, wd, path)
+		if !ok || rules.Covers(p) || slices.Contains(out, p) {
+			continue
+		}
+		out = append(out, p)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func resolveProgram(name, wd, path string) (string, bool) {
+	var candidates []string
+	switch {
+	case filepath.IsAbs(name):
+		candidates = []string{name}
+	case strings.Contains(name, "/"):
+		candidates = []string{filepath.Join(wd, name)}
+	default:
+		for _, dir := range filepath.SplitList(path) {
+			if filepath.IsAbs(dir) {
+				candidates = append(candidates, filepath.Join(dir, name))
+			}
+		}
+	}
+	for _, c := range candidates {
+		real, err := filepath.EvalSymlinks(c)
+		if err != nil {
+			continue
+		}
+		// Executable: a file without an execute bit is "Permission denied"
+		// with or without Landlock, so it's no sign of a refused grant.
+		if fi, err := os.Stat(real); err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0 {
+			return real, true
+		}
+	}
+	return "", false
+}
+
+// grantHint says what would allow a program the package tried to run.
+func grantHint(k allow.Kind, name string) string {
+	switch k {
+	case allow.OwnFile:
+		return fmt.Sprintf("files in its own folder run only with `guardpm approve %s --exec-own`", name)
+	case allow.BuildTool:
+		return fmt.Sprintf("compilers and build tools run only with `guardpm approve %s --build-tools`", name)
+	}
+	return "install scripts may run only node, sh and basic shell tools (spec D7)"
+}

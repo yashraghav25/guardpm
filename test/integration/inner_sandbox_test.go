@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yashraghav25/guardpm/internal/allow"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
 	"github.com/yashraghav25/guardpm/test/harness"
 )
@@ -53,10 +54,33 @@ func newInnerEnv(t *testing.T, deps ...string) innerEnv {
 	return innerEnv{t: t, proj: proj, bwrap: bwrap, nodeDir: filepath.Dir(node), hardening: v.AtLeast(sandbox.MinHardening)}
 }
 
-// run runs a shell script in pkg's inner sandbox, through `guardpm __exec`.
+// run runs a shell script in pkg's inner sandbox, through `guardpm __exec`,
+// with the Landlock rules of a package with no permissions (M17).
 func (e innerEnv) run(pkg, script string, timeout time.Duration) (sandbox.Result, string, string) {
 	e.t.Helper()
+	return e.runWith(pkg, script, timeout, e.rules(pkg, allow.Grants{}))
+}
+
+// rules are the Landlock rules the shim would give pkg with these grants.
+func (e innerEnv) rules(pkg string, g allow.Grants) allow.Rules {
+	e.t.Helper()
+	r, err := allow.For(allow.OS{}, g, allow.Layout{NodeDir: e.nodeDir, ProjectDir: e.proj, PackageDir: filepath.Join(e.proj, "node_modules", pkg)})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return r
+}
+
+func (e innerEnv) runWith(pkg, script string, timeout time.Duration, rules allow.Rules) (sandbox.Result, string, string) {
+	e.t.Helper()
 	nm := filepath.Join(e.proj, "node_modules")
+	command := []string{sandbox.InsideSelf, "__exec"}
+	for _, p := range rules.Exec {
+		command = append(command, "--exec", p)
+	}
+	for _, p := range rules.Write {
+		command = append(command, "--write", p)
+	}
 	in := sandbox.Inner{
 		NodeModules: nm,
 		PackageDir:  filepath.Join(nm, pkg),
@@ -64,7 +88,7 @@ func (e innerEnv) run(pkg, script string, timeout time.Duration) (sandbox.Result
 		Self:        guardpmBin,
 		Hardening:   e.hardening,
 		Env:         map[string]string{"npm_lifecycle_event": "postinstall"},
-		Command:     []string{sandbox.InsideSelf, "__exec", "--", "/bin/sh", "-c", script},
+		Command:     append(command, "--", "/bin/sh", "-c", script),
 	}
 	args, err := in.Args()
 	if err != nil {
@@ -201,7 +225,12 @@ if touch ../no-script-here 2>/dev/null; then echo "node_modules=writable"; else 
 if /usr/bin/unshare -U /usr/bin/true 2>/dev/null; then echo "userns=allowed"; else echo "userns=blocked"; fi
 node -e "require('net').connect(53, '1.1.1.1').on('error', () => console.log('net=blocked')).on('connect', () => { console.log('net=open'); process.exit(0) })"
 `
-	r, out, stderr := e.run("writes-own-dir", script, 30*time.Second)
+	// This test is about the sandbox's mounts and namespaces (M11), so
+	// Landlock gets out of the way: every system program may run, and writes
+	// aren't restricted (a write rule on "/"), leaving the mounts to decide.
+	// Landlock's own rules are tested in landlock_test.go.
+	wide := allow.Rules{Exec: []string{"/usr", nodeRoot(t)}, Write: []string{"/"}}
+	r, out, stderr := e.runWith("writes-own-dir", script, 30*time.Second, wide)
 	if r.ExitCode != 0 {
 		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", r.ExitCode, out, stderr)
 	}
@@ -238,18 +267,45 @@ node -e "require('net').connect(53, '1.1.1.1').on('error', () => console.log('ne
 }
 
 func TestExecHelperRunsTheCommand(t *testing.T) {
-	// Outside any sandbox: __exec replaces itself with the command, keeping
-	// its exit code; usage errors and unknown commands are reported.
-	if r := harness.Exec(t, t.TempDir(), os.Environ(), guardpmBin, "__exec", "--", "/bin/sh", "-c", "exit 7"); r.Code != 7 {
-		t.Errorf("exit %d, want the command's own 7", r.Code)
+	// Outside any sandbox: __exec restricts itself, then replaces itself
+	// with the command, keeping its exit code; usage errors and unknown
+	// commands are reported.
+	wide := []string{"__exec", "--exec", "/usr", "--exec", nodeRoot(t)}
+	ex := func(args ...string) harness.Result {
+		return harness.Exec(t, t.TempDir(), os.Environ(), guardpmBin, args...)
 	}
-	if r := harness.Exec(t, t.TempDir(), os.Environ(), guardpmBin, "__exec", "--", "no-such-command-xyz"); r.Code != 127 {
+	if r := ex(append(wide, "--", "/bin/sh", "-c", "exit 7")...); r.Code != 7 {
+		t.Errorf("exit %d, want the command's own 7\n%s", r.Code, r.Stderr)
+	}
+	if r := ex(append(wide, "--", "no-such-command-xyz")...); r.Code != 127 {
 		t.Errorf("unknown command: exit %d, want 127", r.Code)
 	}
-	if r := harness.Exec(t, t.TempDir(), os.Environ(), guardpmBin, "__exec", "true"); r.Code != 2 {
+	if r := ex("__exec", "--exec", "/usr", "true"); r.Code != 2 {
 		t.Errorf("missing --: exit %d, want 2", r.Code)
+	}
+	// Fail closed: never without rules, and never past a rule that can't
+	// be set up.
+	if r := ex("__exec", "--", "/bin/sh", "-c", "exit 0"); r.Code != 2 || !strings.Contains(r.Stderr, "refusing to run a script without restricting it") {
+		t.Errorf("no rules: exit %d, stderr %q", r.Code, r.Stderr)
+	}
+	if r := ex("__exec", "--exec", "/no/such/path", "--", "/bin/sh", "-c", "exit 0"); r.Code != 126 || !strings.Contains(r.Stderr, "wasn't run") {
+		t.Errorf("a rule for a missing path: exit %d, stderr %q", r.Code, r.Stderr)
 	}
 	if r := harness.Exec(t, t.TempDir(), os.Environ(), guardpmBin, "help"); strings.Contains(r.Stdout, "__exec") {
 		t.Error("__exec must not be listed in help")
 	}
+}
+
+// nodeRoot is the folder node is installed in (the parent of its bin).
+func nodeRoot(t *testing.T) string {
+	t.Helper()
+	p, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Dir(filepath.Dir(real))
 }

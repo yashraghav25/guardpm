@@ -275,6 +275,7 @@ func TestWarnings(t *testing.T) {
 	}{
 		{"npm 10 is untested", func(h *fakeHost) { h.npmVersion = "10.9.2" }, nameNpm},
 		{"node without headers", func(h *fakeHost) { delete(h.files, "/usr/local/include/node/node.h") }, nameHeaders},
+		{"landlock ABI 1: no write rules", func(h *fakeHost) { h.landlockABI = 1 }, nameLandlock},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -138,7 +139,7 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	toRun := running(inv)
 	if len(toRun) == 0 {
 		// Nothing runs, but pins of packages no longer installed still go.
-		return e.settle(stdout, stderr, inv, pol, decisions, nil, false, "\nNo dependency install scripts need to run.")
+		return e.settle(stdout, stderr, inv, pol, decisions, nil, nil, false, "\nNo dependency install scripts need to run.")
 	}
 
 	// ---- phase 3: run install scripts with npm rebuild, inside the outer
@@ -216,10 +217,24 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	summary := "\nInstall scripts were stopped part-way, so this install is incomplete."
 	if !npmFailed {
 		summary = fmt.Sprintf(
-			"\nInstall scripts ran for %s, each in its own sandbox: only its own folder writable, no network,\nno secrets. Approved permissions take effect from milestone M17; until then every package runs with none.",
+			"\nInstall scripts ran for %s, each in its own sandbox: only its own folder writable, only the programs its\npermissions allow, no network, no secrets. Network and environment grants take effect from milestones M19 and M20.",
 			plural(len(toRun), "package"))
 	}
-	return e.settle(stdout, stderr, inv, pol, decisions, outs, npmFailed, summary)
+	return e.settle(stdout, stderr, inv, pol, decisions, outs, triedByPath(entries), npmFailed, summary)
+}
+
+// triedByPath collects what each package's failed scripts tried to execute
+// (recorded by the shim, spec D7), for the results.
+func triedByPath(entries []runlog.Entry) map[string][]string {
+	out := map[string][]string{}
+	for _, e := range entries {
+		for _, p := range e.TriedToExecute {
+			if !slices.Contains(out[e.Path], p) {
+				out[e.Path] = append(out[e.Path], p)
+			}
+		}
+	}
+	return out
 }
 
 // settle applies a run's outcomes to the policy, reports them, and decides
@@ -229,21 +244,25 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 // before writing, policy.Widens double-checks that no package's permissions
 // grew (M15 review focus).
 func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *policy.Policy,
-	plan decide.Plan, outs map[string]decide.Outcome, failed bool, summary string) Outcome {
+	plan decide.Plan, outs map[string]decide.Outcome, tried map[string][]string, failed bool, summary string) Outcome {
 	applied := decide.Apply(plan, pol, outs)
 	blocked := failed
 	byPath := map[string]lockfile.Package{}
 	for _, p := range inv.Scripted() {
 		byPath[p.Path] = p
 	}
-	var lines []string
+	var lines, downloadAndRun []string
 	needsAttention := false
 	for _, res := range applied.Results {
 		p := byPath[res.Decision.Package.Path]
 		if !runs(p) {
 			continue // denied (listed by finish), or optional and not installed here
 		}
-		line, stops := describe(res, p, outs[p.Path])
+		if perms := res.Decision.Permissions; perms.ExecOwnFiles && len(perms.Network) > 0 &&
+			!slices.Contains(downloadAndRun, p.Name) {
+			downloadAndRun = append(downloadAndRun, p.Name)
+		}
+		line, stops := describe(res, p, outs[p.Path], tried[p.Path])
 		if line != "" {
 			lines = append(lines, line)
 		}
@@ -259,6 +278,9 @@ func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *polic
 	}
 	if needsAttention {
 		fmt.Fprintln(stdout, "\nReview what those packages do before allowing more: `guardpm approve <name>` grants permissions; the next `guardpm ci` checks them.")
+	}
+	for _, name := range downloadAndRun {
+		fmt.Fprintf(stdout, "\nWarning: %s may both reach the network and run files from its own folder: together, that lets it download a program and run it (spec D7).\n", name)
 	}
 
 	if applied.Changed() {
@@ -288,9 +310,14 @@ func (e Env) settle(stdout, stderr io.Writer, inv lockfile.Inventory, pol *polic
 // describe is one package's line in the results, and whether its verdict
 // fails the install. A package that succeeded with nothing to change is
 // left out.
-func describe(res decide.Result, p lockfile.Package, o decide.Outcome) (string, bool) {
+func describe(res decide.Result, p lockfile.Package, o decide.Outcome, tried []string) (string, bool) {
 	d := res.Decision
 	name := fmt.Sprintf("%-32s", d.Package.Name+"@"+d.Package.Version)
+	// Programs Landlock refused to run (spec D7): usually why it failed.
+	why := ""
+	if len(tried) > 0 {
+		why = " (it tried to execute " + strings.Join(tried, ", ") + ")"
+	}
 	from := ""
 	if len(d.ApprovedPins) > 0 {
 		var vs []string
@@ -312,11 +339,11 @@ func describe(res decide.Result, p lockfile.Package, o decide.Outcome) (string, 
 	case decide.VerdictRepinned:
 		return name + "changed" + from + "; passed with " + d.Package.Name + "'s current permissions (" + decide.FormatPermissions(d.Permissions) + ") → re-pinned automatically", false
 	case decide.VerdictNeedsApproval:
-		return name + "new; its install scripts failed with no permissions → needs approval" + removed, stops
+		return name + "new; its install scripts failed with no permissions" + why + " → needs approval" + removed, stops
 	case decide.VerdictNeedsNewPermissions:
-		return name + "changed" + from + "; failed with " + d.Package.Name + "'s current permissions (" + decide.FormatPermissions(d.Permissions) + ") → needs new permissions" + removed, stops
+		return name + "changed" + from + "; failed with " + d.Package.Name + "'s current permissions (" + decide.FormatPermissions(d.Permissions) + ")" + why + " → needs new permissions" + removed, stops
 	case decide.VerdictBlocked:
-		return name + "approved; its install scripts failed → blocked" + removed, stops
+		return name + "approved; its install scripts failed" + why + " → blocked" + removed, stops
 	case decide.VerdictNotRun:
 		return name + d.Describe() + "; its install scripts didn't run (npm stopped first)", true
 	}

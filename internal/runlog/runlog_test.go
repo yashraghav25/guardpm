@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -19,7 +20,7 @@ func TestAppendRead(t *testing.T) {
 		t.Fatalf("a new log: %v, %v", entries, err)
 	}
 	want := []Entry{
-		{Path: "node_modules/esbuild", Name: "esbuild", Version: "0.25.0", Event: "postinstall", Action: Ran,
+		{Path: "node_modules/esbuild", Name: "esbuild", Version: "0.25.0", Event: "postinstall", Action: Ran, TriedToExecute: []string{"/usr/bin/curl"},
 			Start: time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC), DurationMs: 1200, ExitCode: 0},
 		{Path: "", Event: "prepare", Action: DeferredRoot, Start: time.Date(2026, 12, 8, 10, 0, 1, 0, time.UTC)},
 		{Path: "node_modules/x", Event: "install", Action: Refused, Reason: `npm says npm_package_name="y"`},
@@ -41,7 +42,7 @@ func TestAppendRead(t *testing.T) {
 			t.Errorf("entry %d start %v, want %v", i, got[i].Start, want[i].Start)
 		}
 		got[i].Start, want[i].Start = time.Time{}, time.Time{}
-		if got[i] != want[i] {
+		if !reflect.DeepEqual(got[i], want[i]) {
 			t.Errorf("entry %d:\n got %+v\nwant %+v", i, got[i], want[i])
 		}
 	}

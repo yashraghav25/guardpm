@@ -374,15 +374,22 @@ Mutation-checked: 16 mutations, each caught by its test.
 **Review focus:** that nothing in this code path can add a permission.
 **Provisional commit:** `feat(policy): auto-pin, re-pin and frozen-policy enforcement`
 
-### M16 — `guardpm approve`
+### M16 — `guardpm approve` ✅
+
+**Status:** done 2026-12-08 (commit 5481746). CI run 47925455697 is green on both runners. End to end: a blocked upgrade, then a refused bad grant (policy unchanged), then `approve --net`, after which `ci --plan` shows 1.0.1 approved with that host.
+- **Validation:** every problem is reported at once, and decoy names are refused in any case.
+- **Notes:** no control characters but tab and newline.
+- **Idempotent:** approving the same thing twice doesn't rewrite the file.
+
+Mutation checks found two weak merge tests, which were fixed. Every mutation is now caught.
 
 **Blocked by:** M15.
 **Delivers:** humans can grant permissions. The grants are recorded but not yet enforced, apart from deny-all.
 
-- [ ] `approve <name> [--net HOST]… [--build-tools] [--exec-own] [--env NAME]… [--note TEXT]`, which adds to existing grants and pins installed versions
-- [ ] Hostname validation (no wildcards, schemes or ports in the MVP). An environment variable name matching our decoy names is refused.
-- [ ] `--exec-own` sets `permissions.execOwnFiles` (spec D5/D7). The command prints a warning when the package also has, or is being given, network access.
-- [ ] Approving a name that isn't installed or has no scripts is an error, with a hint
+- [x] `approve <name> [--net HOST]… [--build-tools] [--exec-own] [--env NAME]… [--note TEXT]`, which adds to existing grants and pins installed versions
+- [x] Hostname validation (no wildcards, schemes or ports in the MVP). An environment variable name matching our decoy names is refused.
+- [x] `--exec-own` sets `permissions.execOwnFiles` (spec D5/D7). The command prints a warning when the package also has, or is being given, network access.
+- [x] Approving a name that isn't installed or has no scripts is an error, with a hint
 
 **Review focus:** input validation for hosts and environment variable names.
 **Provisional commit:** `feat(approve): grant per-package permissions in the policy file`

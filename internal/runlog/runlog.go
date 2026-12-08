@@ -59,6 +59,9 @@ type Entry struct {
 	ExitCode   int    `json:"exitCode"`
 	TimedOut   bool   `json:"timedOut,omitempty"`
 	Reason     string `json:"reason,omitempty"` // for Refused
+	// TriedToExecute: programs a failed script couldn't run under its
+	// permissions (spec D7), for the report.
+	TriedToExecute []string `json:"triedToExecute,omitempty"`
 }
 
 // maxReason keeps every line short, so a single write carries it.

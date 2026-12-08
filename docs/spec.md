@@ -294,6 +294,16 @@ The shim starts the inner sandbox. It's a nested bwrap, followed by guardpm's in
 - **`buildTools`:** adds `gcc`/`g++`/`cc`/`c++`, `ld`/`as`, `make`, `python3`, `ar`, `pkg-config`, npm's `node-gyp` launcher script (`<npm>/bin/node-gyp-bin/node-gyp`), and `node-gyp` itself (npm's bundled copy and any copy in `node_modules/.bin`). M1 showed that npm's implicit `node-gyp rebuild` goes through the launcher.
 - **`execOwnFiles` (off by default):** adds execute **only beneath this package's own install folder**, so `"install": "./scripts/install.sh"` or a shipped helper binary can run. Without it those fail with a clear "tried to execute `<file>`" in the report, while `node install.js` and `sh ./script.sh` still work (M2 P3f/P3g). Granting it means the package can also run any binary it shipped or downloaded, so the report flags every package that has **both** `execOwnFiles` and network access: that pair can download and run a program.
 - **Writes:** Landlock also limits filesystem writes to the package's own folder, its private `/tmp`, and **`/dev/null`**, as a second layer behind the bind mounts. Without `/dev/null`, every `> /dev/null` in a script fails (M2 P3e).
+- **As built in M17:**
+  - **Where programs are found.** Programs are looked up only in node's folder and `/usr/local/bin`, `/usr/bin`, `/bin`, never on the script's `PATH`, where a package could put a `cat` of its own via `node_modules/.bin`.
+  - **Loaders.** Each binary's loader is read from the binary itself (ELF `PT_INTERP`) and resolved, so the rule names the real file (for example `/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2`).
+  - **`buildTools` additions.** The list also needs:
+    - `touch` and `printf`, which node-gyp's generated Makefiles run
+    - gcc's own helper folders (`/usr/libexec/gcc`, `/usr/lib/gcc`, for `cc1`, `cc1plus` and `collect2`)
+    - npm's `node-gyp-bin` folder and its `node-gyp/bin` folder
+  - **Renames.** Write rules need Landlock ABI 2 (Linux 5.19+). Under ABI 1, restricting writes would refuse every rename between folders, so only program rules apply and `doctor` warns. Even under ABI 2, a missing REFER right would make `fs.renameSync` between folders fail with EXDEV, although `mv` falls back to copying.
+  - **Fail closed.** `__exec` refuses to run anything without rules, and if any rule can't be set up, the script doesn't run (exit 126).
+  - **Reporting.** When a script fails, the shim reads its error output for executions Landlock refused (shell "Permission denied", node `spawn … EACCES`). It names the real file in the run log and the report, with the grant that would allow it (`--exec-own` for the package's own files, `--build-tools` for the toolchain). This only shapes the report, never what runs.
 
 **Namespaces:** the inner sandbox adds `--unshare-user --disable-userns`. Without it, M2 showed a script could create user namespaces and even start **its own bwrap sandbox** (P1b). With it, both are refused and the inner sandbox still starts (P1c). The outer sandbox must keep user namespaces available (D6). With bubblewrap older than 0.8.0, which lacks the option, the inner sandbox runs without it, and `doctor` and the report say this hardening is unavailable (D18, U2).
 
