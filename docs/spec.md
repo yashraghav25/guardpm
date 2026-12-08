@@ -179,6 +179,15 @@ your machine (host)
 5. **Root project scripts.** If everything passed, run the project's own lifecycle scripts **unsandboxed** on the host, in npm's order (`preinstall`, `install`, `postinstall`, `prepare`), and say so in the report.
 6. **Policy update and report.** Write automatic pins (D5), render the report, and exit with the right code (D12).
 
+**Root project scripts, as built in M24:**
+- **When:** only if everything about the dependencies passed: no failure, violation, hard block, routing mismatch, needed approval, or `--frozen-policy` change. Otherwise the report says they were **not** run. Since the dependencies' results don't depend on the project's own scripts, their pins are written first. A failing project script makes the install incomplete (exit 1) and keeps the rest from running, but doesn't undo those pins.
+- **How:** with npm itself, on the host, in the user's own environment, so the scripts get npm's variables (`npm_lifecycle_event`, `PATH` with `node_modules/.bin`, …). They have full access, and the report says so. `npm_command` is `run` or `exec`, not `ci`.
+- **The order** is npm ci's, as measured with npm 11: `preinstall`, `install`, `postinstall`, `prepublish`, `preprepare`, `prepare`, `postprepare`, and no other hooks.
+  - `npm run-script install` runs the install trio, and `npm run-script prepare` the prepare one, when the main script exists, because `run-script X` runs `preX` and `postX` itself. Any other event runs alone.
+  - `--ignore-scripts` is used only to keep out a hook npm ci would never run (say `prepostinstall`). npm passes that flag on to the script's environment, so a nested `npm run build` would skip `prebuild`.
+  - A root `binding.gyp` without `install`/`preinstall` gets npm's implicit build, first, via `npm exec --call "node-gyp rebuild"`, with npm's own node-gyp on `PATH`.
+- **Nothing of a dependency** runs in this phase: `npm run-script` and `npm exec` with no package run only the project's own scripts.
+
 **`guardpm install <pkg…>`** runs `npm install <pkg…> --ignore-scripts` on the host. That updates `package.json` and the lockfile without running any package code. It then continues from phase 2. `npm rebuild` re-runs all packages' scripts, not only the new ones. That's safe, because approved packages run under their own policy, but slower. Running only the new packages is a later optimisation.
 
 **Why the hybrid:** npm keeps its exact script behaviour (ordering, `npm_*` variables, the implicit `node-gyp rebuild`, optional dependencies, bin links), so guardpm doesn't reimplement it. If routing through the shim ever fails, the script still runs inside the outer sandbox, with no secrets and only allowlisted network, so it fails closed. The completeness check turns that kind of silent routing failure into an error.

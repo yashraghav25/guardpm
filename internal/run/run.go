@@ -212,8 +212,17 @@ func deniedByPath(events []proxy.Event) map[string][]string {
 	return out
 }
 
-// CI runs `guardpm ci`.
+// CI runs `guardpm ci`: the dependencies' phases, then the project's own
+// scripts (phase 5), which run only if those passed.
 func CI(e Env, stdout, stderr io.Writer) Outcome {
+	var inv lockfile.Inventory
+	o := e.ci(stdout, stderr, &inv)
+	return e.root(stdout, stderr, inv, o)
+}
+
+// ci runs phases 0 to 4 and the policy update (spec D3); invOut is the
+// inventory once there is one.
+func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory) Outcome {
 	say := func(format string, a ...any) { fmt.Fprintf(stdout, "guardpm ci: "+format+"\n", a...) }
 	fail := func(format string, a ...any) Outcome {
 		fmt.Fprintf(stderr, "guardpm ci: "+format+"\n", a...)
@@ -260,6 +269,7 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	if err != nil {
 		return fail("reading the project after fetching: %v", err)
 	}
+	*invOut = inv
 	say("fetched %s; no package code ran.", plural(len(inv.Packages), "package"))
 	decisions := decide.Decide(inv, pol)
 	toRun := running(inv)
@@ -436,7 +446,7 @@ func CI(e Env, stdout, stderr io.Writer) Outcome {
 	summary := "\nInstall scripts were stopped part-way, so this install is incomplete."
 	if !npmFailed {
 		summary = fmt.Sprintf(
-			"\nInstall scripts ran for %s, each in its own sandbox: only its own folder writable, only the programs and\nhosts its permissions allow, no secrets. Environment grants take effect from milestone M20.",
+			"\nInstall scripts ran for %s, each in its own sandbox: only its own folder writable, only the programs,\nhosts and variables its permissions allow, and decoys where secrets would be.",
 			plural(len(toRun), "package"))
 	}
 	ev := evidence{tried: triedByPath(entries), contacted: contacted, hard: hard, touches: seen}
@@ -817,9 +827,12 @@ func prepareRunDir(tempDir string) (string, error) {
 // npm_config_ignore_scripts=true in the environment with every other
 // spelling of that variable removed (npm reads them case-insensitively).
 //
-// This is the ONLY way npm runs on the host (milestone M8 review focus); the
-// unit tests check every host npm call CI makes. The one npm that does run
-// scripts, RebuildCommand, only ever runs inside the outer sandbox.
+// This is how npm runs on the host (milestone M8 review focus), with one
+// exception: phase 5 runs the project's own scripts, and nothing of a
+// dependency, once every dependency has passed (rootCalls, M24). The unit
+// tests check every host npm call CI makes. The one npm that runs
+// dependencies' scripts, RebuildCommand, only ever runs inside the outer
+// sandbox.
 func npmNoScripts(environ []string, args ...string) ([]string, []string) {
 	env := make([]string, 0, len(environ)+1)
 	for _, kv := range environ {
@@ -875,17 +888,11 @@ func finish(w io.Writer, inv lockfile.Inventory, summary string, blocked bool) O
 	if len(denied) > 0 {
 		fmt.Fprintf(w, "\nSkipped on purpose, because your package.json allowScripts denies them (spec D16):\n  %s\n", strings.Join(denied, "\n  "))
 	}
-	if len(inv.RootScripts) > 0 {
-		fmt.Fprintf(w, "\nYour project's own scripts (%s) haven't run yet (milestone M24), so this install is incomplete.\n",
-			strings.Join(inv.RootScripts, ", "))
-		return Incomplete
-	}
 	if blocked {
 		fmt.Fprintln(w, "\nThis install is incomplete: see the results above.")
 		return Incomplete
 	}
-	fmt.Fprintln(w, "\nDone.")
-	return OK
+	return OK // phase 5 (root) says "Done."
 }
 
 func plural(n int, noun string) string {

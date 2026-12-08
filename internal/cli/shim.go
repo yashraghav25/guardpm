@@ -85,7 +85,7 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 	case runplan.Refuse:
 		return refuseAndRecord("%s", id.Reason)
 	case runplan.DeferRoot:
-		return skip(runlog.DeferredRoot, "guardpm: deferring your project's own %q script: it runs after the dependencies (milestone M24)\n", entry.Event)
+		return skip(runlog.DeferredRoot, "guardpm: deferring your project's own %q script: it runs after the dependencies have passed (spec D3, phase 5)\n", entry.Event)
 	case runplan.SkipDenied:
 		return skip(runlog.DeniedByNPM, "guardpm: skipping %s@%s %s: your package.json allowScripts denies it (spec D16)\n", entry.Name, entry.Version, entry.Event)
 	}

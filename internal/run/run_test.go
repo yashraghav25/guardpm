@@ -42,9 +42,12 @@ type fakeEnv struct {
 	report        doctor.Report
 	npmExit       int
 	npmErr        error
-	calls         []npmCall // host npm calls
+	calls         []npmCall // host npm calls: the fetch, then root scripts
 	environ       []string
 	tempDir       string
+	// rootExit fails the root-script npm call (M24) with this args[1]
+	// ("install", "prepare", "--call" for node-gyp, …).
+	rootExit map[string]int
 
 	outerResult sandbox.Result
 	outerErr    error
@@ -224,6 +227,10 @@ func (f *fakeEnv) env() Env {
 		Doctor: func() doctor.Report { return f.report },
 		Npm: func(args, env []string, stdout, stderr io.Writer) (int, error) {
 			f.calls = append(f.calls, npmCall{args: args, env: env})
+			if args[0] != "ci" { // the project's own scripts (M24)
+				io.WriteString(stdout, "ran "+strings.Join(args, " ")+"\n")
+				return f.rootExit[args[1]], nil
+			}
 			if f.npmErr == nil && f.npmExit == 0 {
 				f.fetched = true
 				io.WriteString(stdout, "added N packages\n")
@@ -327,8 +334,15 @@ func (f *fakeEnv) run(t *testing.T) (Outcome, string, string) {
 		t.Errorf("the decoy watcher was stopped %d times, want once", f.watch.stops)
 	}
 	// The M8 review focus: no npm call may ever run package code.
-	for _, c := range f.calls {
-		assertNoScripts(t, c)
+	// Since M24 the one exception: the project's own scripts, by name, after
+	// the fetch, with the user's environment, as npm ci runs them. Never a
+	// dependency's.
+	for i, c := range f.calls {
+		if i == 0 || c.args[0] == "ci" {
+			assertNoScripts(t, c)
+			continue
+		}
+		assertRootCall(t, c, f.environ)
 	}
 	// The M15 review focus: no policy guardpm writes on its own grants
 	// anything the committed one didn't.
@@ -407,6 +421,21 @@ func failing(failed, optionalFailed, notReached []string) func([]runlog.Entry) [
 			out = append(out, e)
 		}
 		return out
+	}
+}
+
+// assertRootCall: an npm call that runs only the project's own scripts.
+func assertRootCall(t *testing.T, c npmCall, environ []string) {
+	t.Helper()
+	rootEvents := []string{"preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare"}
+	ok := len(c.args) >= 2 && len(c.args) <= 3 && c.args[0] == "run-script" && slices.Contains(rootEvents, c.args[1]) &&
+		(len(c.args) == 2 || c.args[2] == "--ignore-scripts")
+	ok = ok || slices.Equal(c.args, []string{"exec", "--call", "node-gyp rebuild"})
+	if !ok {
+		t.Errorf("host npm %v: neither the fetch nor one of the project's own scripts", c.args)
+	}
+	if !slices.Equal(c.env, environ) {
+		t.Errorf("npm %v ran with env %v, want the user's own, as npm ci would", c.args, c.env)
 	}
 }
 
@@ -748,15 +777,20 @@ func TestPlanCarriesThePolicysVerdicts(t *testing.T) {
 	}
 }
 
-func TestProjectScriptsLeaveTheInstallIncomplete(t *testing.T) {
+// The shim defers the project's own scripts (M12), and phase 5 runs them
+// once the dependencies have passed (M24; more in root_test.go).
+func TestProjectScriptsAreDeferredThenRun(t *testing.T) {
 	f := newFake()
 	scripted(f, map[string]string{"postinstall": "husky"})
-	o, out, _ := f.run(t)
-	if o != Incomplete || !strings.Contains(out, "Your project's own scripts (postinstall) haven't run yet (milestone M24)") {
-		t.Errorf("outcome %v, output:\n%s", o, out)
+	o, out, errOut := f.run(t)
+	if o != OK {
+		t.Fatalf("outcome %v\n%s\n%s", o, out, errOut)
 	}
 	if !strings.Contains(out, "; 1 of your project's own deferred.") {
 		t.Errorf("the deferral the shim recorded isn't reported:\n%s", out)
+	}
+	if len(f.calls) != 2 || !slices.Equal(f.calls[1].args, []string{"run-script", "postinstall"}) {
+		t.Errorf("host npm calls %+v, want the fetch, then the project's postinstall", f.calls)
 	}
 }
 

@@ -174,6 +174,15 @@ func TestRootScripts(t *testing.T) {
 	if got := load(t, p).RootScripts; !slices.Equal(got, []string{"install (node-gyp rebuild)"}) {
 		t.Errorf("root with binding.gyp = %v", got)
 	}
+
+	// The implicit build comes first, before prepublish and prepare too
+	// (M24: it used to be put last when there was no postinstall).
+	p = newProject()
+	p.files["binding.gyp"] = "{}"
+	p.root["scripts"] = map[string]string{"prepare": "husky", "prepublish": "x"}
+	if got := load(t, p).RootScripts; !slices.Equal(got, []string{ImplicitInstall, "prepublish", "prepare"}) {
+		t.Errorf("root with binding.gyp and prepare = %v", got)
+	}
 }
 
 // ---- the binding.gyp rule (spec D4, M1 finding) -------------------------------------

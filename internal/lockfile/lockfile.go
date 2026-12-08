@@ -250,20 +250,16 @@ func applyInstalled(fsys fs.FS, pkg *Package) {
 	}
 }
 
-// insertInstall puts the implicit install step in npm's order
-// (after preinstall, before postinstall).
+// ImplicitInstall is npm's implicit install step for a package with a
+// binding.gyp and neither an install nor a preinstall script (spec D4).
+const ImplicitInstall = "install (node-gyp rebuild)"
+
+// insertInstall puts the implicit install step in npm's order. It only
+// exists without a preinstall, so it comes first: before postinstall, and
+// before the root's prepublish and prepare scripts (M24 found it was put
+// after them).
 func insertInstall(events []string) []string {
-	out := []string{}
-	for _, ev := range events {
-		if ev == "postinstall" {
-			out = append(out, "install (node-gyp rebuild)")
-		}
-		out = append(out, ev)
-	}
-	if len(out) == len(events) {
-		out = append(out, "install (node-gyp rebuild)")
-	}
-	return out
+	return append([]string{ImplicitInstall}, events...)
 }
 
 // parseDenials reads allowScripts and returns the package names explicitly

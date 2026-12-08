@@ -578,14 +578,22 @@ Mutation-checked: 15 mutations, each caught by its test. A 16th changed nothing 
 **Review focus:** race conditions: an event arriving after npm has exited must still count.
 **Provisional commit:** `feat(decoy): watch decoy files and hard-block credential reads`
 
-### M23 — Canary scanning in the proxy
+### M23 — Canary scanning in the proxy ✅
+
+**Status:** done 2026-12-08 (commit 63d396b). CI run 48101605512 is green on both runners.
+- **What it does:** the proxy scans the hostname, request line (also percent-decoded) and headers of every request, ignoring case, and the body of allowed plain-HTTP requests, for every canary of the run. A hit refuses the request (403, before any DNS or dial for the head) and raises the M22 kill switch.
+- **Chunk boundaries:** the last (longest canary − 1) bytes of a body are held back until more arrive, so a split canary is found before any of it is forwarded.
+- **End to end:** `exfil-http-canary`, approved for the test server, is hard-blocked, and the server receives no body bytes. A decoy key as a hostname, sent from a real inner sandbox, is refused, and the alarm fires.
+- **Found along the way:** the SSH key canary was the whole base64, which the key file never contains (it's wrapped). It's now the key's first line, and a test checks that every canary is findable.
+
+Mutation-checked: 15 mutations, each caught by its test.
 
 **Blocked by:** M19, M22.
 **Delivers:** decoy tokens on the wire are caught.
 
-- [ ] The proxy scans plain-HTTP request lines, headers, bodies and every requested hostname for any canary value of the run
-- [ ] A match means a hard block via the M22 kill switch
-- [ ] End-to-end test: `exfil-http-canary` gives a hard block. Test that a canary hidden in a hostname (`<token>.example`) is caught too.
+- [x] The proxy scans plain-HTTP request lines, headers, bodies and every requested hostname for any canary value of the run
+- [x] A match means a hard block via the M22 kill switch
+- [x] End-to-end test: `exfil-http-canary` gives a hard block. Test that a canary hidden in a hostname (`<token>.example`) is caught too.
 
 **Review focus:** scanning across body chunk boundaries.
 **Provisional commit:** `feat(proxy): hard-block requests carrying decoy canaries`

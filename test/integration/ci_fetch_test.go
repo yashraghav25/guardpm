@@ -231,26 +231,66 @@ func TestCIBuildsNativeAddonsOffline(t *testing.T) {
 	}
 }
 
-func TestCIDefersTheProjectsOwnScripts(t *testing.T) {
+// M24: the project's own scripts are deferred by the shim (npm rebuild hands
+// them over, M1 S1), then run on the host, outside the sandbox, once the
+// dependencies have passed: in npm ci's order, as npm runs them (its
+// variables, the real HOME), and a nested `npm run` keeps its hooks.
+func TestCIRunsTheProjectsOwnScriptsLast(t *testing.T) {
 	b, _, _ := newBuilder(t)
+	log := func(ev string) string { return `echo "` + ev + ` $npm_lifecycle_event $HOME" >> order.txt` }
 	proj := b.Project(harness.ProjectSpec{
-		Deps:        []string{"writes-own-dir"},
-		RootScripts: map[string]string{"preinstall": "node probe.js preinstall touch", "postinstall": "node probe.js postinstall touch"},
+		Deps: []string{"writes-own-dir"},
+		RootScripts: map[string]string{
+			"preinstall":  log("preinstall"),
+			"install":     log("install"),
+			"postinstall": log("postinstall") + " && node probe.js postinstall touch",
+			"preprepare":  log("preprepare"),
+			"prepare":     log("prepare") + " && npm run build --silent",
+			"prebuild":    log("prebuild"),
+			"build":       log("build"),
+		},
 	})
 	r := b.Guardpm(guardpmBin, proj, nil, "ci")
-	if r.Code != 1 {
-		t.Fatalf("exit %d, want 1 (the project's own scripts are still pending)\n%s\n%s", r.Code, r.Stdout, r.Stderr)
+	t.Logf("stdout:\n%s\nstderr:\n%s", r.Stdout, r.Stderr)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, want 0", r.Code)
 	}
-	m := harness.ReadMarkers(t, proj)
-	if _, ok := m[harness.MarkerKey(harness.ProjectName, "0.0.0", "postinstall")]; ok {
-		t.Error("the project's own postinstall ran inside the dependency phase")
+	data, err := os.ReadFile(filepath.Join(proj, "order.txt"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, ok := m[harness.MarkerKey("writes-own-dir", "1.0.0", "postinstall")]; !ok {
+	var want strings.Builder
+	for _, ev := range []string{"preinstall", "install", "postinstall", "preprepare", "prepare", "prebuild", "build"} {
+		want.WriteString(ev + " " + ev + " " + b.Home() + "\n") // on the host: the real HOME, not a decoy
+	}
+	if string(data) != want.String() {
+		t.Errorf("the project's scripts ran as\n%s\nwant (npm ci's order, prebuild kept by the nested npm run)\n%s", data, want.String())
+	}
+	if _, ok := harness.ReadMarkers(t, proj)[harness.MarkerKey("writes-own-dir", "1.0.0", "postinstall")]; !ok {
 		t.Error("the dependency's script didn't run")
 	}
 	mustContain(t, r.Stdout,
-		"; 2 of your project's own deferred.", // npm handed both to the shim (M1 S1), which recorded them
-		"Your project's own scripts (preinstall, postinstall) haven't run yet (milestone M24)")
+		"; 3 of your project's own deferred.", // preinstall, install, postinstall, from npm rebuild
+		"Every dependency passed. Running your project's own scripts (preinstall, install, postinstall, preprepare, prepare) on the host, OUTSIDE guardpm's sandbox",
+		"Done. Your project's own scripts (preinstall, install, postinstall, preprepare, prepare) ran outside the sandbox.")
+}
+
+// M24 review focus: a dependency that didn't pass means the project's own
+// scripts don't run at all.
+func TestCISkipsTheProjectsOwnScriptsWhenADependencyIsBlocked(t *testing.T) {
+	b, _, _ := newBuilder(t)
+	proj := b.Project(harness.ProjectSpec{
+		Deps:        []string{"writes-own-dir", "contacts-unlisted-host"},
+		RootScripts: map[string]string{"postinstall": "echo ran > root-ran.txt", "prepare": "echo ran > root-ran.txt"},
+	})
+	r := b.Guardpm(guardpmBin, proj, nil, "ci")
+	if r.Code != 1 {
+		t.Fatalf("exit %d, want 1\n%s\n%s", r.Code, r.Stdout, r.Stderr)
+	}
+	if _, err := os.Stat(filepath.Join(proj, "root-ran.txt")); !os.IsNotExist(err) {
+		t.Errorf("a project script ran although a dependency was blocked (stat: %v)", err)
+	}
+	mustContain(t, r.Stdout, "Your project's own scripts (postinstall, prepare) were NOT run: they run only once every dependency has passed")
 }
 
 // M1 F1: when npm rebuild fails, it abandons the scripts still running. The
