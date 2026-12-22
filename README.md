@@ -25,6 +25,7 @@ do what.
 
 - [What guardpm protects](#what-guardpm-protects)
 - [What guardpm doesn't protect](#what-guardpm-doesnt-protect)
+- [How it compares to `npm install` and `--ignore-scripts`](#how-it-compares-to-npm-install-and---ignore-scripts)
 - [Requirements](#requirements)
 - [Install](#install)
 - [Quick start](#quick-start)
@@ -95,6 +96,50 @@ On top of that:
   that does harm only with what it's already allowed passes.
 
 The [known limitations](#known-limitations) list the rest, precisely.
+
+## How it compares to `npm install` and `--ignore-scripts`
+
+`--ignore-scripts` is simple and safe: no install script runs, so none can
+do harm. The cost is that packages needing their script end up broken,
+often without an error until you use them. guardpm runs the scripts, but
+contains them.
+
+| | `npm install` | `npm install --ignore-scripts` | guardpm |
+|---|---|---|---|
+| Install scripts | Run with your full access | Don't run | Run, each in a sandbox |
+| Your credentials and files | Readable | Safe from install scripts | Not visible: scripts get decoys |
+| Network for scripts | Open | None: nothing runs | Only the hosts you approve |
+| Packages that need their script | Work | Broken until you run it yourself | Work, some after an approval |
+| A script that steals credentials | Succeeds | Never runs, and you aren't told | Blocked and reported |
+| A new version that wants more | Gets it | Never runs | Blocked until you approve it |
+| Setup | None | None | Linux, bubblewrap, and a policy file |
+
+**The same package, three ways.** The
+[fake credential thief](#watch-it-stop-a-credential-thief), installed with
+npm 11.21.3 and a made-up credentials file:
+
+| Command | What happened |
+|---|---|
+| `npm install` | The script read the credentials, and the install succeeded. npm printed a notice that the package has an unreviewed install script, after running it. |
+| `npm install --ignore-scripts` | The script didn't run, and the install succeeded. |
+| `guardpm install` | The script got a decoy file, and the install failed with a `VIOLATION`. |
+
+**What `--ignore-scripts` leaves broken,** from the same test:
+
+| Package | After `--ignore-scripts` |
+|---|---|
+| `sqlite3`, `cpu-features` | Fail to load: their native code is missing |
+| `ffmpeg-static` | Loads, but there's no `ffmpeg` program |
+| `@prisma/engines` | Loads, but its engine wasn't downloaded |
+| `bcrypt`, `esbuild` | Work: they ship prebuilt files |
+
+All of these work with guardpm.
+
+**When `--ignore-scripts` is the better choice:** if nothing you use needs
+an install script, or you're on macOS or Windows, it's simpler and exposes
+less. You can also run just the scripts you trust with
+`npm rebuild <package>`, but those then run with your full access. Neither
+option protects you from a package's code once your app imports it.
 
 ## Requirements
 
