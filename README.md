@@ -124,7 +124,8 @@ sh install.sh
 `GUARDPM_VERSION=v0.1.0` picks a release, and `GUARDPM_BIN_DIR=~/bin`
 another folder. Each binary also has a signed attestation of the workflow
 run that built it:
-`gh attestation verify "$(command -v guardpm)" -R yashraghav25/guardpm`.
+`gh attestation verify "$(command -v guardpm)" -R yashraghav25/guardpm`
+(needs `gh` 2.49 or newer; Ubuntu 24.04 ships an older one).
 
 **2. Install bubblewrap, and set up Ubuntu 23.10+:**
 

@@ -34,7 +34,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 echo "Downloading $asset ($version)"
 for file in "$asset" SHA256SUMS; do
-	curl -fsSL --retry 3 -o "$tmp/$file" "$from/$file" || die "couldn't download $from/$file"
+	curl -fsSL --connect-timeout 10 --retry 5 -o "$tmp/$file" "$from/$file" || die "couldn't download $from/$file"
 done
 grep " $asset\$" "$tmp/SHA256SUMS" >"$tmp/expected" || die "SHA256SUMS doesn't list $asset"
 (cd "$tmp" && sha256sum -c expected >/dev/null 2>&1) || die "$asset doesn't match its SHA-256: nothing was installed"

@@ -1,0 +1,57 @@
+# Uses the GitHub Action (action.yml) as a user would: this branch's copy,
+# and the published one.
+name: action
+
+on:
+  push:
+    paths: [action.yml, install.sh, .github/workflows/action.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  this-branch:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+
+      - uses: ./
+        with:
+          version: v0.1.0
+
+      - name: Install a package with an install script
+        run: &try |
+          guardpm version | tee /dev/stderr | grep -q '^guardpm v0\.1\.0 '
+          mkdir "$RUNNER_TEMP/app"
+          cd "$RUNNER_TEMP/app"
+          echo '{"name":"app","version":"1.0.0","dependencies":{"bcrypt":"6.0.0"}}' > package.json
+          npm install --package-lock-only --ignore-scripts
+          guardpm ci
+          guardpm ci --frozen-policy
+          node -e 'require("bcrypt").hashSync("x", 4)'
+
+  published:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+
+      # No version given: it must install the release it's tagged with.
+      - uses: yashraghav25/guardpm@v0.1.0
+
+      - name: Install a package with an install script
+        run: *try
