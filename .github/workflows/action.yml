@@ -29,11 +29,11 @@ jobs:
 
       - uses: ./
         with:
-          version: v0.1.0
+          version: v0.2.0
 
       - name: Install a package with an install script
         run: &try |
-          guardpm version | tee /dev/stderr | grep -q '^guardpm v0\.1\.0 '
+          guardpm version | tee /dev/stderr | grep -q '^guardpm v0\.2\.0 '
           mkdir "$RUNNER_TEMP/app"
           cd "$RUNNER_TEMP/app"
           echo '{"name":"app","version":"1.0.0","dependencies":{"bcrypt":"6.0.0"}}' > package.json
@@ -51,7 +51,7 @@ jobs:
           node-version: 26.14.0
 
       # No version given: it must install the release it's tagged with.
-      - uses: yashraghav25/guardpm@v0.1.0
+      - uses: yashraghav25/guardpm@v0.2.0
 
       - name: Install a package with an install script
         run: *try

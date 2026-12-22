@@ -172,7 +172,7 @@ less install.sh
 sh install.sh
 ```
 
-`GUARDPM_VERSION=v0.1.0` picks a release, and `GUARDPM_BIN_DIR=~/bin`
+`GUARDPM_VERSION=v0.2.0` picks a release, and `GUARDPM_BIN_DIR=~/bin`
 another folder. Each binary also has a signed attestation of the workflow
 run that built it:
 `gh attestation verify "$(command -v guardpm)" -R yashraghav25/guardpm`
@@ -566,7 +566,7 @@ jobs:
           node-version: 26
 
       # Installs bubblewrap and guardpm, and runs `guardpm setup` and `doctor`.
-      - uses: yashraghav25/guardpm@v0.1.0
+      - uses: yashraghav25/guardpm@v0.2.0
 
       - name: Install dependencies
         run: guardpm ci --frozen-policy --json guardpm-report.json
@@ -575,7 +575,7 @@ jobs:
 Notes:
 
 - **Pin what you install.** Tags can be moved: for a fixed version, use the
-  action by commit, with `version: v0.1.0` under `with:` so it still knows
+  action by commit, with `version: v0.2.0` under `with:` so it still knows
   which release to install.
 - **The JSON report** (`guardpm-report.json`) is written whatever the
   outcome, so a later step can upload it as an artifact or read it.
