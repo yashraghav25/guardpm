@@ -25,6 +25,8 @@ Companion to [spec.md](spec.md) and [milestones.md](milestones.md). Benchmarks s
 
 ## 1. Security: the attack corpus (Q-A)
 
+**First run, December 2026** (`bench/attacks/`; results in the [README](../README.md#tested-against-18-attacks)): containment met its target, 100%. **Detection missed it:** 10 of the 16 attacks that count were reported, 63% against a target of 95%. A4, A5b (A5 with its host approved), A6, A7, A8 and A14 are contained without the report saying so. Not measured yet: time to hard block, and runs on GitHub's Ubuntu.
+
 Each attack is a synthetic package (or upgrade pair) in `bench/attacks/`, built from the M6 fixture tooling.
 
 | ID | Modelled on | Behaviour | Expected guardpm outcome |

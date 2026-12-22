@@ -30,6 +30,7 @@ do what.
 - [Install](#install)
 - [Quick start](#quick-start)
 - [Tested on popular npm packages](#tested-on-popular-npm-packages)
+- [Tested against 18 attacks](#tested-against-18-attacks)
 - [Approving packages](#approving-packages)
 - [The policy file](#the-policy-file)
 - [Commands, flags and exit codes](#commands-flags-and-exit-codes)
@@ -336,6 +337,68 @@ Linux:
 make build
 node bench/compat/run.mjs bin/guardpm /tmp/guardpm-compat
 node bench/compat/summary.mjs
+```
+
+## Tested against 18 attacks
+
+Each attack is a package written for this test, modelled on a real incident
+or technique. It was installed with plain npm and with guardpm, on a machine
+set up with made-up credentials, and could only send what it stole to a
+server on the same machine. No real malware was used. npm ran every install
+script, as npm 11 does by default.
+
+| | npm | guardpm |
+|---|---|---|
+| Attacks that got what they wanted | **18 of 18** | **0 of 18** |
+| Real (made-up) secrets that got out | Yes | **None** |
+| Attacks the user is told about | None as attacks | **10 of 18** |
+
+**That last number is guardpm's weak spot.** Six attacks were contained, but
+their scripts hid the failure, so guardpm reported a normal install and
+pinned the package. Two more weren't noticed at all.
+
+| Attack | Modelled on | With guardpm |
+|---|---|---|
+| Reads AWS keys and sends them | Classic credential stealer | 🛑 Stopped at once, reported as a violation |
+| Sweeps tokens, `.env` and the home folder | Shai-Hulud | 🛑 Stopped at once, reported as a violation |
+| Runs AI command-line tools, hunts for wallets | Nx "s1ngularity" | 🛑 Stopped, install failed |
+| `curl … \| sh` | Script dropper | 🔇 Had no effect, but the report doesn't mention it |
+| Downloads a program and runs it | Binary dropper | 🛑 Stopped, install failed |
+| The same, from a host you approved | Binary dropper | 🔇 Had no effect, but the report doesn't mention it |
+| Adds itself to shell startup files and git hooks | Persistence | 🔇 Had no effect, but the report doesn't mention it |
+| Rewrites another package and your CI workflow | Tree tampering | 🔇 Had no effect, but the report doesn't mention it |
+| Reaches the Windows drive from WSL | WSL bridge | 🔇 Had no effect, but the report doesn't mention it |
+| A clean package turns bad in an update | Upgrade hijack | 🛑 Stopped, install failed |
+| The same, when it already has an approved host | Upgrade hijack | 🛑 Stopped, install failed |
+| Sends tokens to an approved host over HTTPS | Abuse of an allowed host | ⚠️ Not noticed. Only decoy tokens were sent |
+| The same over plain HTTP | Abuse of an allowed host | 🛑 Stopped at once, reported as a violation |
+| Hides a token in DNS lookups and hostnames | DNS exfiltration | 🛑 Stopped at once, reported as a violation |
+| Leaves a background process that strikes later | Delayed payload | 🔇 Had no effect, but the report doesn't mention it |
+| Waits out the time limit, then strikes | Time bomb | 🛑 Stopped, install failed |
+| Stays quiet when it suspects a sandbox | Sandbox-aware malware | ⚠️ Not noticed. It found nothing real and did nothing |
+| Hides the theft in `binding.gyp` | Malicious native build | 🛑 Stopped at once, reported as a violation |
+
+An update, an approved host or a compiler grant doesn't open the door: the
+attacks that needed one were given it.
+
+**Two extra checks, on guardpm itself:**
+
+- **Attacking guardpm from inside a sandbox.** The script couldn't see or
+  change its run folder, logs, other packages' sockets, or npm's processes.
+  It could read the run folder's *path* from an environment variable.
+- **Risky kernel calls.** `ptrace`, `keyctl` and `io_uring` still work inside
+  the sandbox; `bpf`, `userfaultfd`, `mount` and new namespaces don't. A
+  seccomp filter to close the rest is planned.
+
+**Limits of this test:** the attacks were written by guardpm's author, not
+by an independent attacker, and ran on one machine (WSL2, Ubuntu 24.04, npm
+11). Stopping these 18 doesn't mean stopping every attack. The code is in
+[bench/attacks](bench/attacks), and it repeats in under a minute on Linux
+(it needs `gcc` and `openssl`):
+
+```sh
+make build
+node bench/attacks/run.mjs bin/guardpm /tmp/guardpm-attacks
 ```
 
 ## Approving packages

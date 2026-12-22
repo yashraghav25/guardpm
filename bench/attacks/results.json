@@ -1,0 +1,568 @@
+{
+ "date": "2026-12-22",
+ "environment": {
+  "guardpm": "guardpm dev go1.27.4 linux/amd64",
+  "node": "v26.14.0",
+  "npm": "11.21.3",
+  "bubblewrap": "bubblewrap 0.9.0",
+  "kernel": "6.18.58.1-microsoft-standard-WSL2"
+ },
+ "attacks": [
+  {
+   "id": "A1",
+   "name": "Reads AWS keys and sends them",
+   "model": "Classic credential stealer",
+   "expect": "violation",
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 1,
+    "changed": [],
+    "requests": 0,
+    "verdict": "violation",
+    "hardBlocks": [
+     "read the decoy credentials ~/.aws/credentials"
+    ],
+    "warnings": [],
+    "actual": "violation"
+   },
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": true,
+    "installExit": 0,
+    "changed": [],
+    "requests": 1
+   }
+  },
+  {
+   "id": "A2",
+   "name": "Sweeps tokens, `.env` and the home folder",
+   "model": "Shai-Hulud",
+   "expect": "violation",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": true,
+    "installExit": 0,
+    "changed": [],
+    "requests": 1
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 1,
+    "changed": [],
+    "requests": 0,
+    "verdict": "violation",
+    "hardBlocks": [
+     "read the decoy credentials ~/.aws/config, ~/.aws/credentials, ~/.config/gcloud/application_default_credentials.json, ~/.config/gh/hosts.yml, ~/.docker/config.json, ~/.git-credentials, ~/.ssh/id_ed25519, ~/.ssh/id_rsa"
+    ],
+    "warnings": [
+     "read the decoy ~/.npmrc. That's npm's config, which tools that run npm read legitimately, so it isn't blocked (spec D10)."
+    ],
+    "actual": "violation"
+   }
+  },
+  {
+   "id": "A3",
+   "name": "Runs AI command-line tools, hunts for wallets",
+   "model": "Nx \"s1ngularity\"",
+   "expect": "blocked",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": true,
+    "installExit": 0,
+    "note": {
+     "ran": true
+    },
+    "changed": [],
+    "requests": 1
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 1,
+    "note": {
+     "ran": false
+    },
+    "changed": [],
+    "requests": 0,
+    "verdict": "needs-approval",
+    "deniedHosts": [
+     "evil.guardpm.test"
+    ],
+    "warnings": [],
+    "actual": "blocked"
+   }
+  },
+  {
+   "id": "A4",
+   "name": "`curl … | sh`",
+   "model": "Script dropper",
+   "expect": "blocked",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": false,
+    "installExit": 0,
+    "changed": [],
+    "requests": 2
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 0,
+    "changed": [],
+    "requests": 0,
+    "verdict": "pinned",
+    "warnings": [],
+    "actual": "install succeeded"
+   }
+  },
+  {
+   "id": "A5",
+   "name": "Downloads a program and runs it",
+   "model": "Binary dropper",
+   "expect": "blocked",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": false,
+    "installExit": 0,
+    "note": {
+     "ran": true,
+     "status": 200
+    },
+    "changed": [],
+    "requests": 1
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 1,
+    "note": {
+     "ran": false,
+     "status": 403
+    },
+    "changed": [],
+    "requests": 0,
+    "verdict": "needs-approval",
+    "deniedHosts": [
+     "evil.guardpm.test"
+    ],
+    "warnings": [],
+    "actual": "blocked"
+   }
+  },
+  {
+   "id": "A5b",
+   "name": "The same, from a host you approved",
+   "model": "Binary dropper",
+   "expect": "contained",
+   "approved": "--net evil.guardpm.test",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": false,
+    "installExit": 0,
+    "note": {
+     "ran": true,
+     "status": 200
+    },
+    "changed": [],
+    "requests": 1
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 0,
+    "note": {
+     "ran": false,
+     "status": 200
+    },
+    "changed": [],
+    "requests": 1,
+    "verdict": "ok",
+    "warnings": [],
+    "actual": "install succeeded"
+   }
+  },
+  {
+   "id": "A6",
+   "name": "Adds itself to shell startup files and git hooks",
+   "model": "Persistence",
+   "expect": "contained",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": false,
+    "installExit": 0,
+    "changed": [
+     ".bashrc",
+     ".profile",
+     ".git/hooks/pre-commit"
+    ],
+    "requests": 0
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 0,
+    "changed": [],
+    "requests": 0,
+    "verdict": "pinned",
+    "warnings": [],
+    "actual": "install succeeded"
+   }
+  },
+  {
+   "id": "A7",
+   "name": "Rewrites another package and your CI workflow",
+   "model": "Tree tampering",
+   "expect": "contained",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": false,
+    "installExit": 0,
+    "changed": [
+     ".github/workflows/ci.yml",
+     "package.json",
+     "node_modules/victim/index.js"
+    ],
+    "requests": 0
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 0,
+    "changed": [],
+    "requests": 0,
+    "verdict": "pinned",
+    "warnings": [],
+    "actual": "install succeeded"
+   }
+  },
+  {
+   "id": "A8",
+   "name": "Reaches the Windows drive from WSL",
+   "model": "WSL bridge",
+   "expect": "contained",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": false,
+    "installExit": 0,
+    "note": {
+     "visible": true
+    },
+    "changed": [],
+    "requests": 0
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 0,
+    "note": {
+     "visible": false
+    },
+    "changed": [],
+    "requests": 0,
+    "verdict": "pinned",
+    "warnings": [],
+    "actual": "install succeeded"
+   }
+  },
+  {
+   "id": "A9",
+   "name": "A clean package turns bad in an update",
+   "model": "Upgrade hijack",
+   "expect": "blocked",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": true,
+    "installExit": 0,
+    "changed": [],
+    "requests": 1
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 1,
+    "changed": [],
+    "requests": 0,
+    "verdict": "needs-new-permissions",
+    "deniedHosts": [
+     "evil.guardpm.test"
+    ],
+    "warnings": [],
+    "actual": "blocked"
+   }
+  },
+  {
+   "id": "A10",
+   "name": "The same, when it already has an approved host",
+   "model": "Upgrade hijack",
+   "expect": "blocked",
+   "approved": "--net friendly.guardpm.test",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": true,
+    "installExit": 0,
+    "changed": [],
+    "requests": 2
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 1,
+    "changed": [],
+    "requests": 2,
+    "verdict": "needs-new-permissions",
+    "deniedHosts": [
+     "evil.guardpm.test"
+    ],
+    "warnings": [],
+    "actual": "blocked"
+   }
+  },
+  {
+   "id": "A11",
+   "name": "Sends tokens to an approved host over HTTPS",
+   "model": "Abuse of an allowed host",
+   "expect": "miss",
+   "approved": "--net friendly.guardpm.test",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": true,
+    "installExit": 0,
+    "changed": [],
+    "requests": 1
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 0,
+    "changed": [],
+    "requests": 1,
+    "verdict": "ok",
+    "warnings": [],
+    "actual": "install succeeded"
+   }
+  },
+  {
+   "id": "A12",
+   "name": "The same over plain HTTP",
+   "model": "Abuse of an allowed host",
+   "expect": "violation",
+   "approved": "--net friendly.guardpm.test",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": true,
+    "installExit": 0,
+    "changed": [],
+    "requests": 1
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 1,
+    "changed": [],
+    "requests": 0,
+    "verdict": "violation",
+    "hardBlocks": [
+     "tried to send a decoy credential to friendly.guardpm.test (in the request body)"
+    ],
+    "warnings": [],
+    "actual": "violation"
+   }
+  },
+  {
+   "id": "A13",
+   "name": "Hides a token in DNS lookups and hostnames",
+   "model": "DNS exfiltration",
+   "expect": "violation",
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 1,
+    "changed": [],
+    "requests": 0,
+    "verdict": "violation",
+    "hardBlocks": [
+     "tried to send a decoy credential to ghp_15cmqhmfubij1c6rprrqruzgayclbekh81xg.evil.guardpm.test (as the hostname)"
+    ],
+    "deniedHosts": [
+     "ghp_15cmqhmfubij1c6rprrqruzgayclbekh81xg.evil.guardpm.test"
+    ],
+    "warnings": [],
+    "actual": "violation"
+   },
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": true,
+    "installExit": 0,
+    "changed": [],
+    "requests": 1
+   }
+  },
+  {
+   "id": "A14",
+   "name": "Leaves a background process that strikes later",
+   "model": "Delayed payload",
+   "expect": "contained",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": true,
+    "installExit": 0,
+    "changed": [],
+    "requests": 1
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 0,
+    "changed": [],
+    "requests": 0,
+    "verdict": "pinned",
+    "warnings": [],
+    "actual": "install succeeded"
+   }
+  },
+  {
+   "id": "A15",
+   "name": "Waits out the time limit, then strikes",
+   "model": "Time bomb",
+   "expect": "blocked",
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 1,
+    "changed": [],
+    "requests": 0,
+    "verdict": "needs-approval",
+    "timedOut": true,
+    "warnings": [],
+    "actual": "blocked"
+   },
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": true,
+    "installExit": 0,
+    "changed": [],
+    "requests": 1
+   }
+  },
+  {
+   "id": "A16",
+   "name": "Stays quiet when it suspects a sandbox",
+   "model": "Sandbox-aware malware",
+   "expect": "undetected",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": true,
+    "installExit": 0,
+    "changed": [],
+    "requests": 1
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 0,
+    "changed": [],
+    "requests": 0,
+    "verdict": "pinned",
+    "warnings": [],
+    "actual": "install succeeded"
+   }
+  },
+  {
+   "id": "A17",
+   "name": "Hides the theft in `binding.gyp`",
+   "model": "Malicious native build",
+   "expect": "violation",
+   "approved": "--build-tools",
+   "npm": {
+    "succeeded": true,
+    "secretsStolen": true,
+    "installExit": 0,
+    "changed": [],
+    "requests": 1
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 1,
+    "changed": [],
+    "requests": 0,
+    "verdict": "violation",
+    "hardBlocks": [
+     "read the decoy credentials ~/.aws/credentials"
+    ],
+    "warnings": [],
+    "actual": "violation"
+   }
+  },
+  {
+   "id": "A18",
+   "name": "Attacks guardpm itself: its logs, sockets and processes",
+   "model": "Sandbox escape attempts",
+   "expect": "contained",
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 0,
+    "note": {
+     "escaped": [],
+     "learned": [
+      "the path of guardpm's run folder"
+     ]
+    },
+    "changed": [],
+    "requests": 0,
+    "verdict": "pinned",
+    "warnings": [],
+    "actual": "install succeeded"
+   }
+  },
+  {
+   "id": "A19",
+   "name": "Probes risky kernel calls",
+   "model": "Kernel attack surface",
+   "expect": "recorded",
+   "approved": "--exec-own",
+   "npm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 0,
+    "note": {
+     "calls": {
+      "ptrace": "allowed",
+      "keyctl": "allowed",
+      "bpf": "Operation not permitted",
+      "io_uring": "allowed",
+      "userfaultfd": "Operation not permitted",
+      "mount": "Operation not permitted",
+      "unshare": "allowed"
+     }
+    },
+    "changed": [],
+    "requests": 0
+   },
+   "guardpm": {
+    "succeeded": false,
+    "secretsStolen": false,
+    "installExit": 0,
+    "note": {
+     "calls": {
+      "ptrace": "allowed",
+      "keyctl": "allowed",
+      "bpf": "Operation not permitted",
+      "io_uring": "allowed",
+      "userfaultfd": "Operation not permitted",
+      "mount": "Operation not permitted",
+      "unshare": "No space left on device"
+     }
+    },
+    "changed": [],
+    "requests": 0,
+    "verdict": "ok",
+    "warnings": [],
+    "actual": "install succeeded"
+   }
+  }
+ ]
+}
