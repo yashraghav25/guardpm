@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="guardpm: a package held inside a shield">
+  <path d="M128 14 220 46v74c0 58-37 98-92 122C73 218 36 178 36 120V46Z" fill="#0f766e"/>
+  <path d="M128 14 220 46v74c0 58-37 98-92 122Z" fill="#115e59"/>
+  <path d="M128 36 200 61v59c0 46-28 78-72 99-44-21-72-53-72-99V61Z" fill="none" stroke="#5eead4" stroke-width="5" stroke-linejoin="round" stroke-dasharray="14 9"/>
+  <path d="M128 76 172 100 128 124 84 100Z" fill="#fde68a"/>
+  <path d="M84 100 128 124V174L84 150Z" fill="#f59e0b"/>
+  <path d="M172 100 128 124V174L172 150Z" fill="#d97706"/>
+  <path d="M106 88 150 112V128L139 122V118L95 94Z" fill="#fffbeb"/>
+</svg>

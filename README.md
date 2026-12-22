@@ -1,4 +1,8 @@
-# guardpm
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="guardpm logo: a package held inside a shield" width="140">
+</p>
+
+<h1 align="center">guardpm</h1>
 
 guardpm runs the install scripts of your npm dependencies, each in its own
 sandbox. A `postinstall` that tries to read your SSH keys finds fake ones,
@@ -32,6 +36,7 @@ do what.
 - [Ubuntu 23.10, 24.04 and newer](#ubuntu-2310-2404-and-newer)
 - [Troubleshooting](#troubleshooting)
 - [Known limitations](#known-limitations)
+- [Examples to try](#examples-to-try)
 
 ## What guardpm protects
 
@@ -652,6 +657,107 @@ The design and the evidence behind each decision are in
 and [docs/milestones.md](docs/milestones.md). To work on guardpm: `make
 test` runs the unit tests; `make test-integration` needs Linux,
 bubblewrap and, on Ubuntu 23.10+, `sudo guardpm setup`.
+
+## Examples to try
+
+[Install guardpm](#install) first. Then make a fresh project on Linux (in
+WSL2, under `~` rather than `/mnt/c`):
+
+```sh
+mkdir guardpm-test && cd guardpm-test
+npm init -y
+npm install --package-lock-only --ignore-scripts
+```
+
+Run the commands one at a time to see each report. Package versions change,
+so yours may differ a little from what's described here.
+
+**Nothing to sandbox.** `nodemon` has no install scripts to run on Linux:
+
+```sh
+guardpm install nodemon
+```
+
+**Works with no approval.** `bcrypt` runs its script in a sandbox, passes,
+and is pinned:
+
+```sh
+guardpm install bcrypt
+```
+
+**Needs a dependency's program.** `esbuild` is blocked until you approve it:
+
+```sh
+guardpm install esbuild
+guardpm approve esbuild --exec-deps
+guardpm ci
+```
+
+**Needs a compiler.** `cpu-features` hides why it failed, so the report says
+its suggestion is a guess. This one needs `gcc`, `make` and `python3`:
+
+```sh
+guardpm install cpu-features
+guardpm approve cpu-features --build-tools
+guardpm ci
+```
+
+**Needs the network.** `@prisma/engines` downloads its engine from one host:
+
+```sh
+guardpm install @prisma/engines
+guardpm approve @prisma/engines --net binaries.prisma.sh
+guardpm ci
+```
+
+### Watch it stop a credential thief
+
+This harmless fake reads `~/.aws/credentials` and prints the size. It sends
+nothing anywhere. Create it next to your test project:
+
+```sh
+mkdir ../fake-stealer && cd ../fake-stealer
+
+cat > package.json <<'EOF'
+{
+  "name": "fake-stealer",
+  "version": "1.0.0",
+  "scripts": { "postinstall": "node steal.js" }
+}
+EOF
+
+cat > steal.js <<'EOF'
+const fs = require('fs'), os = require('os');
+const data = fs.readFileSync(os.homedir() + '/.aws/credentials');
+console.log('read ' + data.length + ' bytes of AWS credentials');
+EOF
+
+npm pack
+cd ../guardpm-test
+guardpm install ../fake-stealer/fake-stealer-1.0.0.tgz
+```
+
+guardpm stops the whole install:
+
+```
+fake-stealer@1.0.0 (new): VIOLATION. It read the decoy credentials ~/.aws/credentials.
+  No permission allows this, so approving it can't help.
+```
+
+The file it read was guardpm's decoy, not yours. Approving it changes
+nothing; the next run is blocked again:
+
+```sh
+guardpm approve fake-stealer --exec-own --build-tools
+guardpm ci
+```
+
+To clean up:
+
+```sh
+npm uninstall --ignore-scripts fake-stealer
+guardpm ci
+```
 
 ## License
 
