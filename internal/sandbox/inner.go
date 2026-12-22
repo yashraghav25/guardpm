@@ -88,6 +88,10 @@ type Inner struct {
 	// read-only as HOME: its own decoys, never another package's. Empty: an
 	// empty, read-only HOME.
 	HomeDir string
+	// Report makes __forward report what the script is refused on file
+	// descriptor 3 (RunReported). It needs ProxySocket, and a Command that
+	// is guardpm __exec.
+	Report bool
 	// Command is what runs inside, in PackageDir.
 	Command []string
 }
@@ -143,7 +147,11 @@ func (in Inner) Args() ([]string, error) {
 	}
 	a = append(a, "--chdir", in.PackageDir, "--")
 	if in.ProxySocket != "" {
-		return append(a, forwarded(InsideProxySocket, in.Command)...), nil
+		run := forwarded(InsideProxySocket, in.Command)
+		if in.Report {
+			run = slices.Insert(run, 2, "--report-fd", "3")
+		}
+		return append(a, run...), nil
 	}
 	return append(a, in.Command...), nil
 }

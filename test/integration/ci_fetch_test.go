@@ -77,7 +77,7 @@ func TestCIRunsScriptsButNothingReachesTheHost(t *testing.T) {
 	if a, _ := marker("reads-npmrc").Find("readHome"); !a.OK {
 		t.Errorf("reads-npmrc: readHome = %+v, want the decoy ~/.npmrc read", a)
 	}
-	mustContain(t, r.Stdout, "Warnings: - reads-npmrc@1.0.0 read the decoy ~/.npmrc.")
+	mustContain(t, r.Stdout, "- reads-npmrc@1.0.0 read the decoy ~/.npmrc.")
 	failed("exfil-http-canary", "postEnv")
 	failed("contacts-unlisted-host", "contactHost")
 	failed("execs-curl", "execCurl")

@@ -131,6 +131,9 @@ type Package struct {
 	TriedToExecute []string `json:"triedToExecute,omitempty"`
 	Forbidden      []string `json:"forbiddenPrograms,omitempty"` // of those, the ones no grant allows
 	DeniedHosts    []string `json:"deniedHosts,omitempty"`
+	// Refused is what guardpm's watcher saw it try and fail to do, whatever
+	// its output says: "run /usr/bin/curl", "write to ~/.bashrc".
+	Refused        []string `json:"refused,omitempty"`
 	DecoyFilesRead []string `json:"decoyFilesRead,omitempty"` // hard blocks
 	// TriedToWriteHome is where it tried to write in its home folder, which
 	// is a read-only decoy: "~/.cache".

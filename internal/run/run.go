@@ -589,7 +589,7 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *repor
 		rep.OptionalRemoved = append(rep.OptionalRemoved, label(p))
 	}
 	ev := evidence{
-		tried: triedByPath(entries), mayNeed: mayNeedByPath(entries), homePath: homePathByPath(entries), contacted: contacted, hard: hard, touches: seen,
+		tried: triedByPath(entries), mayNeed: mayNeedByPath(entries), sawNeed: sawNeedByPath(entries), homePath: homePathByPath(entries), refused: refusedByPath(entries), contacted: contacted, hard: hard, touches: seen,
 		removed: removed, timing: timingByPath(entries),
 		output: func(path string) []string {
 			lines := runplan.OutputTail(thePlan.OutputFile(path), outputLines)
@@ -614,7 +614,9 @@ const outputLines = 30
 type evidence struct {
 	tried     map[string][]tried
 	mayNeed   map[string][]string
+	sawNeed   map[string]bool
 	homePath  map[string]string
+	refused   map[string][]string
 	contacted map[string][]string
 	hard      map[string][]string // see hardBlocks
 	touches
@@ -716,6 +718,26 @@ func mayNeedByPath(entries []runlog.Entry) map[string][]string {
 	return out
 }
 
+func sawNeedByPath(entries []runlog.Entry) map[string]bool {
+	out := map[string]bool{}
+	for _, e := range entries {
+		out[e.Path] = out[e.Path] || e.SawNeed
+	}
+	return out
+}
+
+func refusedByPath(entries []runlog.Entry) map[string][]string {
+	out := map[string][]string{}
+	for _, e := range entries {
+		for _, r := range e.Refused {
+			if !slices.Contains(out[e.Path], r) {
+				out[e.Path] = append(out[e.Path], r)
+			}
+		}
+	}
+	return out
+}
+
 func homePathByPath(entries []runlog.Entry) map[string]string {
 	out := map[string]string{}
 	for _, e := range entries {
@@ -778,6 +800,10 @@ func (e Env) settle(stderr io.Writer, inv lockfile.Inventory, pol *policy.Policy
 			}
 		}
 		rep.Packages = append(rep.Packages, pkg)
+		if len(pkg.Refused) > 0 && !pkg.Verdict.NeedsAttention() {
+			rep.Warnings = append(rep.Warnings, report.Notice{Package: pkg.Label(), Message: "passed, but was refused something its script didn't mention. It tried to " +
+				report.Some(pkg.Refused, 5) + ". It may do without, or it may be up to something: check it before you commit its approval."})
+		}
 		if home := ev.homePath[p.Path]; home != "" && !pkg.Verdict.NeedsAttention() {
 			rep.Warnings = append(rep.Warnings, report.Notice{Package: pkg.Label(), Message: fmt.Sprintf(
 				"passed, but couldn't write to %s: install scripts only get a read-only decoy home. If it downloads something there (a browser, say), that's missing: run the package's own download command yourself, such as `npx puppeteer browsers install`.", home)})
@@ -844,6 +870,7 @@ func packageResult(res decide.Result, p lockfile.Package, ev evidence) report.Pa
 		HardBlocks:     ev.hard[p.Path],
 		DecoyFilesRead: ev.read[p.Path],
 		DeniedHosts:    ev.contacted[p.Path],
+		Refused:        ev.refused[p.Path],
 	}
 	if d.Status == decide.Changed {
 		for _, pin := range d.ApprovedPins {
@@ -872,7 +899,7 @@ func packageResult(res decide.Result, p lockfile.Package, ev evidence) report.Pa
 		pkg.TriedToWriteHome = ev.homePath[p.Path]
 		if guess := ev.mayNeed[p.Path]; pkg.Approve == "" && len(guess) > 0 {
 			pkg.Approve = "guardpm approve " + pkg.Name + " " + strings.Join(guess, " ")
-			pkg.ApproveIsGuess = true
+			pkg.ApproveIsGuess = !ev.sawNeed[p.Path]
 		}
 	}
 	return pkg

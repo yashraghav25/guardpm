@@ -69,9 +69,14 @@ type Entry struct {
 	// MayNeed are `guardpm approve` flags guessed for a script that failed
 	// without showing what it was refused.
 	MayNeed []string `json:"mayNeed,omitempty"`
+	// SawNeed: MayNeed isn't a guess, the watcher saw the refusals.
+	SawNeed bool `json:"sawNeed,omitempty"`
 	// HomePath is where a script tried, and failed, to write in its home
 	// folder, which is a read-only decoy ("~/.cache").
 	HomePath string `json:"homePath,omitempty"`
+	// Refused is what the watcher saw it try and fail to do, whatever its
+	// output says: "run /usr/bin/curl", "write to ~/.bashrc".
+	Refused []string `json:"refused,omitempty"`
 }
 
 // maxReason keeps every line short, so a single write carries it.

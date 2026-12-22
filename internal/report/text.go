@@ -3,6 +3,8 @@ package report
 import (
 	"fmt"
 	"io"
+	"path"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"unicode/utf8"
@@ -278,6 +280,15 @@ func whatToDo(b *strings.Builder, p Package) {
 	if len(p.Forbidden) > 0 {
 		line("    ", "No grant allows running "+strings.Join(p.Forbidden, ", ")+": network tools, other shells and interpreters, and privileged programs never run in an install script.")
 	}
+	var others []string
+	for _, r := range p.Refused {
+		if !slices.ContainsFunc(p.TriedToExecute, func(t string) bool { return strings.HasPrefix(r, "run ") && path.Base(t) == path.Base(r) }) {
+			others = append(others, r)
+		}
+	}
+	if len(others) > 0 {
+		line("    ", "It tried to "+Some(others, 5)+".")
+	}
 	if len(p.DeniedHosts) > 0 {
 		line("    ", "It tried to contact "+strings.Join(p.DeniedHosts, ", ")+".")
 	}
@@ -350,6 +361,14 @@ func labels(ps []Package) string {
 		s = append(s, p.Label())
 	}
 	return strings.Join(s, ", ")
+}
+
+// Some lists the first n of list, and says how many more there are.
+func Some(list []string, n int) string {
+	if len(list) <= n {
+		return strings.Join(list, "; ")
+	}
+	return fmt.Sprintf("%s; and %d more", strings.Join(list[:n], "; "), len(list)-n)
 }
 
 func plural(n int, noun string) string {

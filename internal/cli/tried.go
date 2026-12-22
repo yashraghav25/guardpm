@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/yashraghav25/guardpm/internal/allow"
 	"github.com/yashraghav25/guardpm/internal/runplan"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
+	"github.com/yashraghav25/guardpm/internal/watch"
 )
 
 // tail keeps the last max bytes written to it.
@@ -132,6 +134,23 @@ func homeWrite(output string) string {
 	return "~" + m[1]
 }
 
+// neededFor is the approve flags for the programs the watcher saw refused.
+// System programs are left out: scripts try many they do fine without
+// (hostname, getconf), and a suggestion shouldn't grant more than is needed.
+func neededFor(programs []string, l allow.Layout) []string {
+	var out []string
+	for _, p := range programs {
+		kind, _ := allow.Classify(allow.OS{}, l, p)
+		if kind == allow.Program {
+			continue
+		}
+		if flag := grantFlag(kind, ""); flag != "" && !slices.Contains(out, flag) {
+			out = append(out, flag)
+		}
+	}
+	return out
+}
+
 // mayNeed guesses what a script that failed was refused, when its output
 // doesn't say: many catch the error and give up with one of their own
 // (bun, and buildcheck's "Unable to detect compiler type").
@@ -177,4 +196,37 @@ func isELF(p string) bool {
 	magic := make([]byte, 4)
 	_, err = io.ReadFull(f, magic)
 	return err == nil && string(magic) == "\x7fELF"
+}
+
+// refusals reads the watcher's report: the programs refused, and everything
+// refused as phrases for the report.
+func refusals(report io.Reader, project string) (programs, all []string) {
+	short := func(p string) string {
+		if rest, ok := strings.CutPrefix(p, sandbox.InsideHome+"/"); ok {
+			return "~/" + rest
+		}
+		if rest, ok := strings.CutPrefix(p, project+"/"); ok {
+			return "your project's " + rest
+		}
+		return p
+	}
+	dec := json.NewDecoder(report)
+	for {
+		var e watch.Event
+		if dec.Decode(&e) != nil {
+			return programs, all
+		}
+		switch e.Kind {
+		case watch.Exec:
+			programs = append(programs, e.What)
+			all = append(all, "run "+short(e.What))
+		case watch.Write:
+			all = append(all, "write to "+short(e.What))
+		case watch.Left:
+			if len(e.What) > 80 {
+				e.What = e.What[:80] + "…"
+			}
+			all = append(all, "keep running after its script ended ("+e.What+")")
+		}
+	}
 }

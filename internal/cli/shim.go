@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -155,16 +157,19 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 		command = append(command, "--write", p)
 	}
 	command = append(command, "--", "/bin/sh", "-c", script)
+	env := withDecoys(scriptEnv(os.Environ(), perms.Env), id.Package.DecoyEnv)
+	maps.DeleteFunc(env, func(_, v string) bool { return strings.Contains(v, filepath.Dir(plan.RunLog)) })
 	in := sandbox.Inner{
 		NodeModules: filepath.Join(plan.ProjectDir, "node_modules"),
 		PackageDir:  wd,
 		NodeDir:     plan.NodeDir,
 		Self:        self,
 		Hardening:   plan.Hardening,
-		Env:         withDecoys(scriptEnv(os.Environ(), perms.Env), id.Package.DecoyEnv),
+		Env:         env,
 		HomeDir:     id.Package.Home,
 		Path:        os.Getenv("PATH"), // npm's, for this script (see sandbox.Inner.Path)
 		ProxySocket: id.Package.Socket,
+		Report:      true,
 		Command:     command,
 	}
 	bwargs, err := in.Args()
@@ -185,7 +190,8 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(out, "> %s: %s\n", entry.Event, firstLine(script))
 		scriptOut, scriptErr = io.MultiWriter(stdout, out), io.MultiWriter(stderr, errTail, out)
 	}
-	res, err := sandbox.Run(context.Background(), bwrap, bwargs, timeout, scriptOut, scriptErr)
+	var watched bytes.Buffer
+	res, err := sandbox.RunReported(context.Background(), bwrap, bwargs, timeout, scriptOut, scriptErr, &watched)
 	if err != nil {
 		return refuseAndRecord("starting %s@%s's sandbox: %v", entry.Name, entry.Version, err)
 	}
@@ -195,6 +201,8 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 			entry.Name, entry.Version, entry.Event, timeout)
 		code = timeoutExit
 	}
+	refusedPrograms, refused := refusals(&watched, plan.ProjectDir)
+	entry.Refused = refused
 	entry.HomePath = homeWrite(errTail.String()) // even if it exits 0: puppeteer only warns
 	if code != 0 {
 		// Name any program Landlock kept it from running, and the grant
@@ -207,7 +215,11 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 			entry.Allow = append(entry.Allow, grantFlag(kind, program))
 		}
 		if len(entry.TriedToExecute) == 0 && entry.HomePath == "" && !res.TimedOut {
-			entry.MayNeed = mayNeed(script, wd, layout, perms)
+			entry.MayNeed = neededFor(refusedPrograms, layout)
+			entry.SawNeed = len(entry.MayNeed) > 0
+			if !entry.SawNeed {
+				entry.MayNeed = mayNeed(script, wd, layout, perms)
+			}
 		}
 	}
 	entry.DurationMs, entry.ExitCode, entry.TimedOut = res.Duration.Milliseconds(), code, res.TimedOut
@@ -289,6 +301,10 @@ func scriptEnv(environ, granted []string) map[string]string {
 	return env
 }
 
+// innerNpm replaces the settings a nested npm needs that point into
+// guardpm's run folder, which isn't in the script's sandbox.
+var innerNpm = map[string]string{"npm_config_cache": "/tmp/npm-cache", "npm_config_userconfig": "/dev/null"}
+
 // npmVariables are the npm_* variables npm set for this script (spec D9):
 // its lifecycle variables and npm's config. Nothing else of the outer
 // sandbox's environment reaches the inner one, and none the inner sandbox
@@ -297,6 +313,9 @@ func npmVariables(environ []string) map[string]string {
 	out := map[string]string{}
 	for _, kv := range environ {
 		k, v, _ := strings.Cut(kv, "=")
+		if own, ok := innerNpm[k]; ok {
+			v = own
+		}
 		if k == "npm_config_script_shell" {
 			continue // the shim itself: not in the inner sandbox, where a nested "npm run" would look for it
 		}

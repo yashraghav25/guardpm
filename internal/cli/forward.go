@@ -1,13 +1,19 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"os/exec"
+	"slices"
+	"strconv"
+	"sync"
 	"syscall"
+
+	"github.com/yashraghav25/guardpm/internal/watch"
 )
 
 // runForward is the hidden helper that gives a sandbox its only way to the
@@ -30,6 +36,7 @@ func runForward(args []string, stdout, stderr io.Writer) int {
 		return ExitEnvUsage
 	}
 	var socket, listen string
+	reportFD := -1
 	i := 0
 	for ; i < len(args) && args[i] != "--"; i++ {
 		if i+1 >= len(args) || args[i+1] == "--" {
@@ -40,6 +47,13 @@ func runForward(args []string, stdout, stderr io.Writer) int {
 			socket = args[i+1]
 		case "--listen":
 			listen = args[i+1]
+		case "--report-fd":
+			fd, err := strconv.Atoi(args[i+1])
+			if err != nil {
+				return usage("--report-fd needs a number")
+			}
+			reportFD = fd
+			syscall.CloseOnExec(fd) // the script must not write its own report
 		default:
 			return usage(fmt.Sprintf("unknown argument %q", args[i]))
 		}
@@ -74,7 +88,11 @@ func runForward(args []string, stdout, stderr io.Writer) int {
 
 	cmd := exec.Command(cmdArgs[0], cmdArgs[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
+	run := cmd.Run
+	if reportFD >= 0 {
+		run = func() error { return runWatched(cmd, os.NewFile(uintptr(reportFD), "report"), stderr) }
+	}
+	if err := run(); err != nil {
 		var exitErr *exec.ExitError
 		if !errors.As(err, &exitErr) {
 			fmt.Fprintf(stderr, "guardpm __forward: running %s: %v\n", cmdArgs[0], err)
@@ -86,6 +104,50 @@ func runForward(args []string, stdout, stderr io.Writer) int {
 		return exitErr.ExitCode()
 	}
 	return 0
+}
+
+// runWatched runs cmd (guardpm __exec) and writes what its script is refused
+// to report, one JSON watch.Event a line, as it happens: the sandbox may be
+// killed at any time.
+func runWatched(cmd *exec.Cmd, report *os.File, stderr io.Writer) error {
+	defer report.Close()
+	pair, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		return cmd.Run()
+	}
+	syscall.CloseOnExec(pair[0])
+	syscall.CloseOnExec(pair[1])
+	theirs := os.NewFile(uintptr(pair[1]), "watch")
+	var execRules, writeRules []string
+	for i := 2; i+1 < len(cmd.Args) && cmd.Args[i] != "--"; i += 2 {
+		if cmd.Args[i] == "--exec" {
+			execRules = append(execRules, cmd.Args[i+1])
+		} else {
+			writeRules = append(writeRules, cmd.Args[i+1])
+		}
+	}
+	cmd.ExtraFiles = []*os.File{theirs}
+	cmd.Args = slices.Insert(cmd.Args, 2, "--watch-fd", "3")
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	theirs.Close()
+	var mu sync.Mutex
+	enc := json.NewEncoder(report)
+	add := func(e watch.Event) {
+		mu.Lock()
+		defer mu.Unlock()
+		enc.Encode(e)
+	}
+	go func() {
+		defer syscall.Close(pair[0])
+		watch.Supervise(pair[0], execRules, writeRules, add)
+	}()
+	err = cmd.Wait()
+	for _, p := range watch.Leftovers() {
+		add(watch.Event{Kind: watch.Left, What: p})
+	}
+	return err
 }
 
 // relay passes one connection's bytes to the proxy socket and back.

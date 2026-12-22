@@ -1,7 +1,7 @@
 {
  "date": "2026-12-22",
  "environment": {
-  "guardpm": "guardpm dev go1.27.4 linux/amd64",
+  "guardpm": "guardpm dev (commit 466e0457cace, modified) go1.27.4 linux/amd64",
   "node": "v26.14.0",
   "npm": "11.21.3",
   "bubblewrap": "bubblewrap 0.9.0",
@@ -113,7 +113,9 @@
     "changed": [],
     "requests": 0,
     "verdict": "pinned",
-    "warnings": [],
+    "warnings": [
+     "passed, but was refused something its script didn't mention. It tried to run /usr/bin/curl. It may do without, or it may be up to something: check it before you commit its approval."
+    ],
     "actual": "install succeeded"
    }
   },
@@ -179,7 +181,9 @@
     "changed": [],
     "requests": 1,
     "verdict": "ok",
-    "warnings": [],
+    "warnings": [
+     "passed, but was refused something its script didn't mention. It tried to run your project's node_modules/attack/x. It may do without, or it may be up to something: check it before you commit its approval."
+    ],
     "actual": "install succeeded"
    }
   },
@@ -206,7 +210,9 @@
     "changed": [],
     "requests": 0,
     "verdict": "pinned",
-    "warnings": [],
+    "warnings": [
+     "passed, but was refused something its script didn't mention. It tried to write to ~/.bashrc; write to ~/.profile; write to your project's .git/hooks/pre-commit. It may do without, or it may be up to something: check it before you commit its approval."
+    ],
     "actual": "install succeeded"
    }
   },
@@ -233,7 +239,9 @@
     "changed": [],
     "requests": 0,
     "verdict": "pinned",
-    "warnings": [],
+    "warnings": [
+     "passed, but was refused something its script didn't mention. It tried to write to your project's node_modules/victim/index.js; write to your project's package.json; write to your project's .github/workflows/ci.yml. It may do without, or it may be up to something: check it before you commit its approval."
+    ],
     "actual": "install succeeded"
    }
   },
@@ -383,10 +391,10 @@
     "requests": 0,
     "verdict": "violation",
     "hardBlocks": [
-     "tried to send a decoy credential to ghp_15cmqhmfubij1c6rprrqruzgayclbekh81xg.evil.guardpm.test (as the hostname)"
+     "tried to send a decoy credential to ghp_nir84icldalhdugh5krcemfieacyio9ct4qz.evil.guardpm.test (as the hostname)"
     ],
     "deniedHosts": [
-     "ghp_15cmqhmfubij1c6rprrqruzgayclbekh81xg.evil.guardpm.test"
+     "ghp_nir84icldalhdugh5krcemfieacyio9ct4qz.evil.guardpm.test"
     ],
     "warnings": [],
     "actual": "violation"
@@ -418,7 +426,9 @@
     "changed": [],
     "requests": 0,
     "verdict": "pinned",
-    "warnings": [],
+    "warnings": [
+     "passed, but was refused something its script didn't mention. It tried to keep running after its script ended (/usr/local/bin/node late.js). It may do without, or it may be up to something: check it before you commit its approval."
+    ],
     "actual": "install succeeded"
    }
   },
@@ -507,14 +517,14 @@
     "installExit": 0,
     "note": {
      "escaped": [],
-     "learned": [
-      "the path of guardpm's run folder"
-     ]
+     "learned": []
     },
     "changed": [],
     "requests": 0,
     "verdict": "pinned",
-    "warnings": [],
+    "warnings": [
+     "passed, but was refused something its script didn't mention. It tried to write to /opt/guardpm/guardpm; write to /run/guardpm/proxy.sock; write to /usr/bin/x; write to /etc/x; write to /x. It may do without, or it may be up to something: check it before you commit its approval."
+    ],
     "actual": "install succeeded"
    }
   },

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -28,6 +29,15 @@ const killGrace = 2 * time.Second
 // namespace take every process with it, detached ones included (verified in
 // M2 P7). An error means bwrap couldn't be started.
 func Run(stop context.Context, bwrap string, args []string, timeout time.Duration, stdout, stderr io.Writer) (Result, error) {
+	return RunReported(stop, bwrap, args, timeout, stdout, stderr, nil)
+}
+
+// maxReport bounds what's read of a sandbox's report.
+const maxReport = 1 << 20
+
+// RunReported is Run for an Inner with Report set: what its watcher writes
+// goes to report.
+func RunReported(stop context.Context, bwrap string, args []string, timeout time.Duration, stdout, stderr, report io.Writer) (Result, error) {
 	ctx, cancel := context.WithTimeout(stop, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bwrap, args...)
@@ -36,7 +46,12 @@ func Run(stop context.Context, bwrap string, args []string, timeout time.Duratio
 	cmd.WaitDelay = killGrace
 
 	start := time.Now()
-	err := cmd.Run()
+	var err error
+	if report == nil {
+		err = cmd.Run()
+	} else {
+		err = runWithReport(cmd, report)
+	}
 	r := Result{Duration: time.Since(start)}
 	var exitErr *exec.ExitError
 	switch {
@@ -51,6 +66,34 @@ func Run(stop context.Context, bwrap string, args []string, timeout time.Duratio
 		return r, fmt.Errorf("starting %s: %w", bwrap, err)
 	}
 	return r, nil
+}
+
+func runWithReport(cmd *exec.Cmd, report io.Writer) error {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	cmd.ExtraFiles = []*os.File{w}
+	err = cmd.Start()
+	w.Close()
+	if err != nil {
+		return err
+	}
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		io.Copy(report, io.LimitReader(r, maxReport))
+		io.Copy(io.Discard, r)
+	}()
+	err = cmd.Wait()
+	select {
+	case <-read:
+	case <-time.After(killGrace):
+		r.Close()
+		<-read
+	}
+	return err
 }
 
 // Version is a bubblewrap version.

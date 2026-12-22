@@ -276,6 +276,7 @@ func buildTools(fsys FS, l Layout) []string {
 		for _, d := range []string{
 			filepath.Join(npm, "node_modules/@npmcli/run-script/lib/node-gyp-bin"),
 			filepath.Join(npm, "node_modules/node-gyp/bin"),
+			filepath.Join(npm, "node_modules/node-gyp/gyp"), // make runs it to regenerate a Makefile
 		} {
 			if real, err := fsys.Realpath(d); err == nil && fsys.IsDir(real) {
 				out = append(out, real)

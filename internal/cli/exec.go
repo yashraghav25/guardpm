@@ -5,9 +5,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/yashraghav25/guardpm/internal/landlock"
+	"github.com/yashraghav25/guardpm/internal/watch"
 )
 
 // runExec is the hidden helper that runs INSIDE an inner sandbox, mounted
@@ -25,9 +28,18 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		return ExitEnvUsage
 	}
 	var rules landlock.Rules
+	watchFD := -1
 	i := 0
 	for ; i < len(args) && args[i] != "--"; i++ {
 		switch args[i] {
+		case "--watch-fd":
+			fd, err := strconv.Atoi(strings.Join(args[i+1:min(i+2, len(args))], ""))
+			if err != nil {
+				return usage("--watch-fd needs a number")
+			}
+			watchFD = fd
+			syscall.CloseOnExec(fd)
+			i++
 		case "--exec", "--write":
 			if i+1 >= len(args) || args[i+1] == "--" {
 				return usage(args[i] + " needs a path")
@@ -57,6 +69,14 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if _, err := landlock.Restrict(rules); err != nil {
 		fmt.Fprintf(stderr, "guardpm __exec: couldn't restrict the script with Landlock, so it wasn't run: %v\n", err)
 		return 126
+	}
+	// Without the watcher the script is just as restricted, only less is
+	// reported, so a kernel that refuses it doesn't stop the install.
+	if watchFD >= 0 {
+		if err := watch.Install(watchFD); err != nil {
+			fmt.Fprintf(stderr, "guardpm: can't watch what this script is refused: %v\n", err)
+		}
+		syscall.Close(watchFD)
 	}
 	// Same goroutine, same locked thread as Restrict: the new program
 	// inherits the Landlock domain.

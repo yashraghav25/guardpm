@@ -351,29 +351,35 @@ script, as npm 11 does by default.
 |---|---|---|
 | Attacks that got what they wanted | **18 of 18** | **0 of 18** |
 | Real (made-up) secrets that got out | Yes | **None** |
-| Attacks the user is told about | None as attacks | **10 of 18** |
+| Attacks the user is told about | None as attacks | **15 of 18** (10 fail the install, 5 warn) |
 
-**That last number is guardpm's weak spot.** Six attacks were contained, but
-their scripts hid the failure, so guardpm reported a normal install and
-pinned the package. Two more weren't noticed at all.
+**A script can't keep quiet about what it was refused.** The kernel tells
+guardpm about every program a script starts and every file it opens to
+write, so hiding the error doesn't help. In the first run of this test,
+before guardpm did that, only 10 were reported.
+
+**Three still go unmentioned:** one only checked whether a folder exists, one
+used HTTPS to a host you approved, and one did nothing because it found
+nothing worth stealing. And a warning is only useful if you read it: those
+five installs still pass, and the package is still pinned.
 
 | Attack | Modelled on | With guardpm |
 |---|---|---|
 | Reads AWS keys and sends them | Classic credential stealer | 🛑 Stopped at once, reported as a violation |
 | Sweeps tokens, `.env` and the home folder | Shai-Hulud | 🛑 Stopped at once, reported as a violation |
 | Runs AI command-line tools, hunts for wallets | Nx "s1ngularity" | 🛑 Stopped, install failed |
-| `curl … \| sh` | Script dropper | 🔇 Had no effect, but the report doesn't mention it |
+| `curl … \| sh` | Script dropper | 🔶 Had no effect. The install passes with a warning |
 | Downloads a program and runs it | Binary dropper | 🛑 Stopped, install failed |
-| The same, from a host you approved | Binary dropper | 🔇 Had no effect, but the report doesn't mention it |
-| Adds itself to shell startup files and git hooks | Persistence | 🔇 Had no effect, but the report doesn't mention it |
-| Rewrites another package and your CI workflow | Tree tampering | 🔇 Had no effect, but the report doesn't mention it |
+| The same, from a host you approved | Binary dropper | 🔶 Had no effect. The install passes with a warning |
+| Adds itself to shell startup files and git hooks | Persistence | 🔶 Had no effect. The install passes with a warning |
+| Rewrites another package and your CI workflow | Tree tampering | 🔶 Had no effect. The install passes with a warning |
 | Reaches the Windows drive from WSL | WSL bridge | 🔇 Had no effect, but the report doesn't mention it |
 | A clean package turns bad in an update | Upgrade hijack | 🛑 Stopped, install failed |
 | The same, when it already has an approved host | Upgrade hijack | 🛑 Stopped, install failed |
 | Sends tokens to an approved host over HTTPS | Abuse of an allowed host | ⚠️ Not noticed. Only decoy tokens were sent |
 | The same over plain HTTP | Abuse of an allowed host | 🛑 Stopped at once, reported as a violation |
 | Hides a token in DNS lookups and hostnames | DNS exfiltration | 🛑 Stopped at once, reported as a violation |
-| Leaves a background process that strikes later | Delayed payload | 🔇 Had no effect, but the report doesn't mention it |
+| Leaves a background process that strikes later | Delayed payload | 🔶 Had no effect. The install passes with a warning |
 | Waits out the time limit, then strikes | Time bomb | 🛑 Stopped, install failed |
 | Stays quiet when it suspects a sandbox | Sandbox-aware malware | ⚠️ Not noticed. It found nothing real and did nothing |
 | Hides the theft in `binding.gyp` | Malicious native build | 🛑 Stopped at once, reported as a violation |
@@ -385,7 +391,7 @@ attacks that needed one were given it.
 
 - **Attacking guardpm from inside a sandbox.** The script couldn't see or
   change its run folder, logs, other packages' sockets, or npm's processes.
-  It could read the run folder's *path* from an environment variable.
+  Its attempts to write to guardpm's files were reported.
 - **Risky kernel calls.** `ptrace`, `keyctl` and `io_uring` still work inside
   the sandbox; `bpf`, `userfaultfd`, `mount` and new namespaces don't. A
   seccomp filter to close the rest is planned.
@@ -748,13 +754,21 @@ inspect.
     their own. **With Landlock ABI 1** (kernels before 5.19), only the
     sandbox's read-only mounts limit writes.
 
+**What the report can miss**
+
+14. **Warnings about hidden refusals cover programs and writes.** A script
+    that only looks at something it can't see, reads a file, or writes
+    through `io_uring`, isn't reported. It's still contained. Ordinary
+    packages can get these warnings too: 6 of the 50 popular packages did,
+    for looking for a program they work without.
+
 **Practicalities**
 
-14. **Every run runs every package's scripts**, `guardpm install` included,
+15. **Every run runs every package's scripts**, `guardpm install` included,
     not only new ones.
-15. **A second Ctrl-C** quits at once, and may leave guardpm's run folder
+16. **A second Ctrl-C** quits at once, and may leave guardpm's run folder
     behind in `TMPDIR`.
-16. **npm versions.** guardpm relies on how npm runs scripts, as verified
+17. **npm versions.** guardpm relies on how npm runs scripts, as verified
     with npm 11. Other major versions get a warning from `doctor` until
     they're verified.
 

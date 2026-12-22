@@ -41,7 +41,7 @@ func TestCIDependencysProgramNeedsExecDeps(t *testing.T) {
 	}
 	for _, tt := range []struct{ name, onError, want string }{
 		{"reported", "throw e", "If you trust it and it needs that, approve it: guardpm approve needs-binary --exec-deps"},
-		{"hidden", `throw new Error("failed to install")`, "but it's a guess. If you trust it: guardpm approve needs-binary --exec-deps"},
+		{"hidden", `throw new Error("failed to install")`, "If you trust it and it needs that, approve it: guardpm approve needs-binary --exec-deps"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			b, _, _ := newBuilder(t)
