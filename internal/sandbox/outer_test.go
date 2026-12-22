@@ -37,6 +37,8 @@ func TestOuterMountListIsExactlyTheSpec(t *testing.T) {
 		{"--symlink", "usr/lib", "/lib"},
 		{"--symlink", "usr/lib64", "/lib64"},
 		{"--ro-bind-try", "/etc/alternatives", "/etc/alternatives"},
+		{"--ro-bind-try", "/etc/os-release", "/etc/os-release"},
+		{"--ro-bind-try", "/etc/alpine-release", "/etc/alpine-release"},
 		{"--ro-bind-try", "/etc/ssl", "/etc/ssl"},
 		{"--ro-bind-try", "/etc/ca-certificates", "/etc/ca-certificates"},
 		{"--ro-bind-try", "/etc/pki", "/etc/pki"},

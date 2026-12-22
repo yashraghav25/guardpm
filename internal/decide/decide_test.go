@@ -175,8 +175,8 @@ func TestOnlyScriptedPackagesAreDecidedInPathOrder(t *testing.T) {
 }
 
 func TestFormatPermissions(t *testing.T) {
-	all := policy.Permissions{Network: []string{"a.org", "b.org"}, BuildTools: true, Env: []string{"X", "Y"}, ExecOwnFiles: true}
-	if got := FormatPermissions(all); got != "network: a.org, b.org; buildTools; env: X, Y; execOwnFiles" {
+	all := policy.Permissions{Network: []string{"a.org", "b.org"}, BuildTools: true, Env: []string{"X", "Y"}, ExecOwnFiles: true, ExecDeps: true}
+	if got := FormatPermissions(all); got != "network: a.org, b.org; buildTools; env: X, Y; execOwnFiles; execDependencies" {
 		t.Errorf("got %q", got)
 	}
 	if FormatPermissions(policy.Permissions{}) != "none" {

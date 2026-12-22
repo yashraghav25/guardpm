@@ -66,6 +66,12 @@ type Entry struct {
 	// would allow it ("--exec-own", "--build-tools", "--allow-program
 	// make"), or "" when no grant would (M25).
 	Allow []string `json:"allow,omitempty"`
+	// MayNeed are `guardpm approve` flags guessed for a script that failed
+	// without showing what it was refused.
+	MayNeed []string `json:"mayNeed,omitempty"`
+	// HomePath is where a script tried, and failed, to write in its home
+	// folder, which is a read-only decoy ("~/.cache").
+	HomePath string `json:"homePath,omitempty"`
 }
 
 // maxReason keeps every line short, so a single write carries it.

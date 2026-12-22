@@ -162,6 +162,9 @@ func TestDefaultProgramsRunAndNeverProgramsDont(t *testing.T) {
 	// tool from Never to Default must still fail this test.
 	names := []string{"curl", "wget", "nc", "ssh", "git", "bash", "python3", "perl", "gawk", "sudo", "su"}
 	for name := range allow.Never {
+		if name == "npm" {
+			continue // never a grant, but it runs: `node npm-cli.js` always could
+		}
 		if !slices.Contains(names, name) {
 			names = append(names, name)
 		}

@@ -86,6 +86,7 @@ func (p *Policy) Grant(name string, g Permissions) bool {
 	e.Permissions.Env = sortedUnique(append(slices.Clone(e.Permissions.Env), g.Env...))
 	e.Permissions.BuildTools = e.Permissions.BuildTools || g.BuildTools
 	e.Permissions.ExecOwnFiles = e.Permissions.ExecOwnFiles || g.ExecOwnFiles
+	e.Permissions.ExecDeps = e.Permissions.ExecDeps || g.ExecDeps
 	e.Permissions.Programs = sortedUnique(append(slices.Clone(e.Permissions.Programs), g.Programs...))
 	return !ok || !samePermissions(before, e.Permissions)
 }
@@ -111,7 +112,7 @@ func Widens(base, next *Policy) []string {
 
 // within reports whether p grants nothing that limit doesn't.
 func within(p, limit Permissions) bool {
-	return (!p.BuildTools || limit.BuildTools) && (!p.ExecOwnFiles || limit.ExecOwnFiles) &&
+	return (!p.BuildTools || limit.BuildTools) && (!p.ExecOwnFiles || limit.ExecOwnFiles) && (!p.ExecDeps || limit.ExecDeps) &&
 		subset(p.Network, limit.Network) && subset(p.Env, limit.Env) && subset(p.Programs, limit.Programs)
 }
 
@@ -125,7 +126,7 @@ func subset(a, b []string) bool {
 }
 
 func samePermissions(a, b Permissions) bool {
-	return a.BuildTools == b.BuildTools && a.ExecOwnFiles == b.ExecOwnFiles &&
+	return a.BuildTools == b.BuildTools && a.ExecOwnFiles == b.ExecOwnFiles && a.ExecDeps == b.ExecDeps &&
 		slices.Equal(sortedUnique(a.Network), sortedUnique(b.Network)) &&
 		slices.Equal(sortedUnique(a.Env), sortedUnique(b.Env)) &&
 		slices.Equal(sortedUnique(a.Programs), sortedUnique(b.Programs))
@@ -140,7 +141,7 @@ func (p *Policy) Clone() *Policy {
 			Pins: slices.Clone(e.Pins),
 			Permissions: Permissions{
 				Network: slices.Clone(e.Permissions.Network), Env: slices.Clone(e.Permissions.Env),
-				BuildTools: e.Permissions.BuildTools, ExecOwnFiles: e.Permissions.ExecOwnFiles,
+				BuildTools: e.Permissions.BuildTools, ExecOwnFiles: e.Permissions.ExecOwnFiles, ExecDeps: e.Permissions.ExecDeps,
 				Programs: slices.Clone(e.Permissions.Programs),
 			},
 			Note: e.Note,

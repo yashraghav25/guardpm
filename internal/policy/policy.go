@@ -50,6 +50,7 @@ type Permissions struct {
 	BuildTools   bool     // compilers and node-gyp may run (D7)
 	Env          []string // extra environment variables passed through (D9)
 	ExecOwnFiles bool     // files in its own folder may be executed (D7)
+	ExecDeps     bool     // files of its own dependencies may be executed (D7)
 	Programs     []string // system programs beyond the default list, by name (D7, M17c)
 }
 
@@ -76,6 +77,7 @@ type fileEntry struct {
 type filePermissions struct {
 	BuildTools   bool     `json:"buildTools"`
 	Env          []string `json:"env"`
+	ExecDeps     bool     `json:"execDependencies"`
 	ExecOwnFiles bool     `json:"execOwnFiles"`
 	Network      []string `json:"network"`
 	Programs     []string `json:"programs"`
@@ -101,6 +103,7 @@ func Marshal(p *Policy) ([]byte, error) {
 			Permissions: filePermissions{
 				BuildTools:   e.Permissions.BuildTools,
 				Env:          sortedUnique(e.Permissions.Env),
+				ExecDeps:     e.Permissions.ExecDeps,
 				ExecOwnFiles: e.Permissions.ExecOwnFiles,
 				Network:      sortedUnique(e.Permissions.Network),
 				Programs:     sortedUnique(e.Permissions.Programs),

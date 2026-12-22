@@ -16,6 +16,8 @@ type fakeFS struct {
 	files map[string]string
 	dirs  map[string]bool
 	setid map[string]bool
+
+	shebangs map[string]string
 }
 
 func (f fakeFS) Realpath(p string) (string, error) {
@@ -39,6 +41,18 @@ func (f fakeFS) IsDir(p string) bool            { return f.dirs[p] }
 func (f fakeFS) IsSetID(p string) bool          { return f.setid[p] }
 func (f fakeFS) Interpreter(p string) (string, error) {
 	return f.files[p], nil
+}
+
+func (f fakeFS) Shebang(p string) string { return f.shebangs[p] }
+func (f fakeFS) List(dir string) []string {
+	var out []string
+	for p := range f.links {
+		if filepath.Dir(p) == dir {
+			out = append(out, filepath.Base(p))
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 const loader = "/lib64/ld-linux-x86-64.so.2"
@@ -347,6 +361,119 @@ func TestDangerousToolsStayOff(t *testing.T) {
 		}
 		if _, ok := Never[name]; !ok {
 			t.Errorf("%s is missing from allow.Never", name)
+		}
+	}
+}
+
+// tools is a project where @x/pkg runs an install script, and so does
+// "other", with a dependency nested inside it.
+func tools() (fakeFS, Layout) {
+	const nm = "/app/node_modules"
+	f := ubuntu()
+	f.shebangs = map[string]string{}
+	bin := func(name, file, shebang string) {
+		f.links[nm+"/.bin/"+name] = "../" + file
+		p := filepath.Join(nm, file)
+		f.files[p], f.shebangs[p] = "", shebang
+	}
+	bin("node-gyp-build", "node-gyp-build/bin.js", "/usr/bin/env node")
+	bin("tool-sh", "tool-sh/run", "/bin/sh")
+	bin("tool-bash", "tool-bash/run", "/bin/bash")
+	bin("tool-flags", "tool-flags/run", "/usr/bin/env -S node --require=./x.js")
+	bin("native", "native/bin/native", "")
+	bin("own", "@x/pkg/cli.js", "/usr/bin/env node")
+	bin("other", "other/cli.js", "/usr/bin/env node")
+	bin("inner", "other/node_modules/inner/cli.js", "/usr/bin/env node")
+	bin("outside", "../../elsewhere/cli.js", "/usr/bin/env node")
+	for _, d := range []string{"@x/linux-x64", "other", "parent", "@x/pkg", "@x/pkg/node_modules/mine"} {
+		f.dirs[nm+"/"+d] = true
+	}
+	return f, Layout{
+		NodeDir: "/opt/node/bin", ProjectDir: "/app", PackageDir: nm + "/@x/pkg",
+		BinDirs:     []string{nm + "/@x/pkg/node_modules/.bin", nm + "/.bin"},
+		DepDirs:     []string{nm + "/@x/linux-x64", nm + "/other", nm + "/parent", nm + "/not-installed", nm + "/@x/pkg/node_modules/mine"},
+		RunningDirs: []string{nm + "/@x/pkg", nm + "/other", nm + "/parent/node_modules/runs"},
+	}
+}
+
+func TestScriptCommandsNeedNoGrant(t *testing.T) {
+	f, l := tools()
+	r, err := For(f, Grants{}, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]bool{
+		"node-gyp-build/bin.js":           true,
+		"tool-sh/run":                     true,
+		"other/node_modules/inner/cli.js": true, // read-only for "other" too
+		"tool-bash/run":                   false,
+		"tool-flags/run":                  false,
+		"native/bin/native":               false,
+		"@x/pkg/cli.js":                   false, // its own script can rewrite it: --exec-own
+		"other/cli.js":                    false, // other's script can rewrite it
+	} {
+		if got := r.Covers("/app/node_modules/" + file); got != want {
+			t.Errorf("%s: allowed %v, want %v", file, got, want)
+		}
+	}
+	if npm := "/opt/node/lib/node_modules/npm/bin/npm-cli.js"; r.Covers(npm) {
+		t.Error("npm is allowed without being a node script")
+	} else {
+		f.shebangs[npm] = "/usr/bin/env node"
+		if r, _ := For(f, Grants{}, l); !r.Covers(npm) {
+			t.Error("npm isn't allowed")
+		}
+	}
+	if r.Covers("/elsewhere/cli.js") {
+		t.Error("a .bin link out of node_modules is allowed")
+	}
+}
+
+func TestExecDeps(t *testing.T) {
+	f, l := tools()
+	platform := "/app/node_modules/@x/linux-x64/bin/tool"
+	if r, _ := For(f, Grants{}, l); r.Covers(platform) {
+		t.Error("a dependency's binary is allowed without the grant")
+	}
+	r, err := For(f, Grants{ExecDeps: true}, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]bool{
+		"@x/linux-x64/bin/tool":           true,
+		"@x/pkg/node_modules/mine/tool":   true,
+		"@x/pkg/tool":                     false,
+		"other/tool":                      false, // runs scripts of its own
+		"parent/tool":                     false, // holds a package that does
+		"parent/node_modules/runs/tool":   false,
+		"native/bin/native":               false, // installed, but not its dependency
+		"@x/linux-x64-lookalike/bin/tool": false,
+	} {
+		if got := r.Covers("/app/node_modules/" + file); got != want {
+			t.Errorf("%s: allowed %v, want %v", file, got, want)
+		}
+	}
+	for file, want := range map[string]Kind{
+		"@x/linux-x64/bin/tool": DepFile, "@x/pkg/tool": OwnFile, "other/tool": Other, "native/bin/native": Other,
+	} {
+		if got, _ := Classify(f, l, "/app/node_modules/"+file); got != want {
+			t.Errorf("Classify(%s) = %v, want %v", file, got, want)
+		}
+	}
+}
+
+func TestShebang(t *testing.T) {
+	dir := t.TempDir()
+	for content, want := range map[string]string{
+		"#!/bin/sh\n:": "/bin/sh", "#!/usr/bin/env node\r\nx": "/usr/bin/env node",
+		"#!/bin/sh": "/bin/sh", "": "", "\x7fELF": "", "// #!/bin/sh\n": "",
+	} {
+		p := filepath.Join(dir, "f")
+		if err := os.WriteFile(p, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got := (OS{}).Shebang(p); got != want {
+			t.Errorf("Shebang(%q) = %q, want %q", content, got, want)
 		}
 	}
 }

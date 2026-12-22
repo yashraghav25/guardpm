@@ -240,6 +240,10 @@ func systemView(nodeDir string) []string {
 		// without them those tools are dangling links (found in M12: node-gyp
 		// failed with "cc: No such file or directory"). Symlinks only.
 		"--ro-bind-try", "/etc/alternatives", "/etc/alternatives",
+		// Which distribution this is: Prisma picks its engine by it, and
+		// without it installs one for the wrong OpenSSL.
+		"--ro-bind-try", "/etc/os-release", "/etc/os-release",
+		"--ro-bind-try", "/etc/alpine-release", "/etc/alpine-release",
 		// CA certificates, wherever this distribution keeps them.
 		"--ro-bind-try", "/etc/ssl", "/etc/ssl",
 		"--ro-bind-try", "/etc/ca-certificates", "/etc/ca-certificates",

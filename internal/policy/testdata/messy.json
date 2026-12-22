@@ -13,6 +13,7 @@
     "permissions": {
       "network": ["objects.githubusercontent.com", "github.com", "github.com"],
       "env": ["SHARP_IGNORE_GLOBAL_LIBVIPS"],
+      "execDependencies": false,
       "execOwnFiles": false
     },
     "note": "Downloads libvips from GitHub releases; reviewed <2026-12-07> & approved.",

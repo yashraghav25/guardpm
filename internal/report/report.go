@@ -132,9 +132,15 @@ type Package struct {
 	Forbidden      []string `json:"forbiddenPrograms,omitempty"` // of those, the ones no grant allows
 	DeniedHosts    []string `json:"deniedHosts,omitempty"`
 	DecoyFilesRead []string `json:"decoyFilesRead,omitempty"` // hard blocks
+	// TriedToWriteHome is where it tried to write in its home folder, which
+	// is a read-only decoy: "~/.cache".
+	TriedToWriteHome string `json:"triedToWriteHome,omitempty"`
 	// Approve is a `guardpm approve` that would grant what it tried, when
 	// some grant would.
 	Approve string `json:"approve,omitempty"`
+	// ApproveIsGuess: the script failed without showing what it was refused,
+	// so Approve is what a package like it usually needs.
+	ApproveIsGuess bool `json:"approveIsGuess,omitempty"`
 	// Output is the end of its scripts' output (at most 30 lines), for the
 	// packages that need attention.
 	Output []string `json:"output,omitempty"`
@@ -149,6 +155,7 @@ type Permissions struct {
 	BuildTools   bool     `json:"buildTools"`
 	Env          []string `json:"env"`
 	ExecOwnFiles bool     `json:"execOwnFiles"`
+	ExecDeps     bool     `json:"execDependencies"`
 	Programs     []string `json:"programs"`
 }
 
@@ -166,6 +173,9 @@ func (p Permissions) String() string {
 	}
 	if p.ExecOwnFiles {
 		parts = append(parts, "execOwnFiles")
+	}
+	if p.ExecDeps {
+		parts = append(parts, "execDependencies")
 	}
 	if len(p.Programs) > 0 {
 		parts = append(parts, "programs: "+strings.Join(p.Programs, ", "))

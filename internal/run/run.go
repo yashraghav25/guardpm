@@ -473,7 +473,7 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *repor
 	if err != nil {
 		return fail("starting the network proxy: %v", err)
 	}
-	thePlan := e.plan(decisions, logFile, sockets, homes)
+	thePlan := e.plan(decisions, logFile, sockets, homes, inv.DependencyPaths)
 	thePlan.OutputDir = filepath.Join(runDir, "output")
 	planFile, err := runplan.Write(runDir, thePlan)
 	if err != nil {
@@ -589,7 +589,7 @@ func (e Env) ci(stdout, stderr io.Writer, invOut *lockfile.Inventory, rep *repor
 		rep.OptionalRemoved = append(rep.OptionalRemoved, label(p))
 	}
 	ev := evidence{
-		tried: triedByPath(entries), contacted: contacted, hard: hard, touches: seen,
+		tried: triedByPath(entries), mayNeed: mayNeedByPath(entries), homePath: homePathByPath(entries), contacted: contacted, hard: hard, touches: seen,
 		removed: removed, timing: timingByPath(entries),
 		output: func(path string) []string {
 			lines := runplan.OutputTail(thePlan.OutputFile(path), outputLines)
@@ -613,6 +613,8 @@ const outputLines = 30
 // time, and the end of their output.
 type evidence struct {
 	tried     map[string][]tried
+	mayNeed   map[string][]string
+	homePath  map[string]string
 	contacted map[string][]string
 	hard      map[string][]string // see hardBlocks
 	touches
@@ -702,6 +704,28 @@ func ownerLabel(inv lockfile.Inventory, owner string) string {
 	return owner
 }
 
+func mayNeedByPath(entries []runlog.Entry) map[string][]string {
+	out := map[string][]string{}
+	for _, e := range entries {
+		for _, flag := range e.MayNeed {
+			if !slices.Contains(out[e.Path], flag) {
+				out[e.Path] = append(out[e.Path], flag)
+			}
+		}
+	}
+	return out
+}
+
+func homePathByPath(entries []runlog.Entry) map[string]string {
+	out := map[string]string{}
+	for _, e := range entries {
+		if e.HomePath != "" {
+			out[e.Path] = e.HomePath
+		}
+	}
+	return out
+}
+
 // triedByPath collects what each package's failed scripts tried to execute,
 // with the grant that would allow it (recorded by the shim, spec D7), for
 // the results.
@@ -754,6 +778,10 @@ func (e Env) settle(stderr io.Writer, inv lockfile.Inventory, pol *policy.Policy
 			}
 		}
 		rep.Packages = append(rep.Packages, pkg)
+		if home := ev.homePath[p.Path]; home != "" && !pkg.Verdict.NeedsAttention() {
+			rep.Warnings = append(rep.Warnings, report.Notice{Package: pkg.Label(), Message: fmt.Sprintf(
+				"passed, but couldn't write to %s: install scripts only get a read-only decoy home. If it downloads something there (a browser, say), that's missing: run the package's own download command yourself, such as `npx puppeteer browsers install`.", home)})
+		}
 		if perms := res.Decision.Permissions; perms.ExecOwnFiles && len(perms.Network) > 0 &&
 			!slices.ContainsFunc(rep.Warnings, func(n report.Notice) bool { return n.Package == pkg.Label() }) {
 			rep.Warnings = append(rep.Warnings, report.Notice{Package: pkg.Label(),
@@ -808,7 +836,7 @@ func packageResult(res decide.Result, p lockfile.Package, ev evidence) report.Pa
 		Status: string(d.Status), Optional: p.Optional,
 		Permissions: report.Permissions{
 			Network: orEmpty(perms.Network), BuildTools: perms.BuildTools, Env: orEmpty(perms.Env),
-			ExecOwnFiles: perms.ExecOwnFiles, Programs: orEmpty(perms.Programs),
+			ExecOwnFiles: perms.ExecOwnFiles, ExecDeps: perms.ExecDeps, Programs: orEmpty(perms.Programs),
 		},
 		Events:         orEmpty(p.Events),
 		Verdict:        report.Verdict(res.Verdict),
@@ -841,6 +869,11 @@ func packageResult(res decide.Result, p lockfile.Package, ev evidence) report.Pa
 	}
 	if pkg.Verdict.NeedsAttention() {
 		pkg.Approve = approveCommand(pkg.Name, ev.tried[p.Path], pkg.DeniedHosts)
+		pkg.TriedToWriteHome = ev.homePath[p.Path]
+		if guess := ev.mayNeed[p.Path]; pkg.Approve == "" && len(guess) > 0 {
+			pkg.Approve = "guardpm approve " + pkg.Name + " " + strings.Join(guess, " ")
+			pkg.ApproveIsGuess = true
+		}
 	}
 	return pkg
 }
@@ -929,7 +962,7 @@ func readPolicy(fsys fs.FS) (*policy.Policy, error) {
 
 // plan is the run plan the shim works from: every scripted package with its
 // lockfile identity and decide's verdict (spec D7, milestone M13).
-func (e Env) plan(decisions decide.Plan, runLog string, sockets map[string]string, homes map[string]decoy.Home) *runplan.Plan {
+func (e Env) plan(decisions decide.Plan, runLog string, sockets map[string]string, homes map[string]decoy.Home, dependencies func(lockfile.Package) []string) *runplan.Plan {
 	timeout := e.ScriptTimeout
 	if timeout <= 0 {
 		timeout = DefaultScriptTimeout
@@ -944,21 +977,23 @@ func (e Env) plan(decisions decide.Plan, runLog string, sockets map[string]strin
 	}
 	for _, d := range decisions.Decisions {
 		p.Packages = append(p.Packages, runplan.Package{
-			Path:        d.Package.Path,
-			Name:        d.Package.Name,
-			Version:     d.Package.Version,
-			Integrity:   d.Package.Integrity,
-			Optional:    d.Package.Optional,
-			DeniedByNPM: d.Status == decide.DeniedByNPM,
-			Status:      string(d.Status),
-			Socket:      sockets[d.Package.Path],
-			Home:        homes[d.Package.Path].Dir,
-			DecoyEnv:    homes[d.Package.Path].Env,
+			Path:         d.Package.Path,
+			Name:         d.Package.Name,
+			Version:      d.Package.Version,
+			Integrity:    d.Package.Integrity,
+			Optional:     d.Package.Optional,
+			DeniedByNPM:  d.Status == decide.DeniedByNPM,
+			Status:       string(d.Status),
+			Socket:       sockets[d.Package.Path],
+			Home:         homes[d.Package.Path].Dir,
+			DecoyEnv:     homes[d.Package.Path].Env,
+			Dependencies: dependencies(d.Package),
 			Permissions: runplan.Permissions{
 				Network:      d.Permissions.Network,
 				BuildTools:   d.Permissions.BuildTools,
 				Env:          d.Permissions.Env,
 				ExecOwnFiles: d.Permissions.ExecOwnFiles,
+				ExecDeps:     d.Permissions.ExecDeps,
 				Programs:     d.Permissions.Programs,
 			},
 		})

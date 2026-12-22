@@ -26,6 +26,7 @@
         "buildTools": false,
         "env": [],
         "execOwnFiles": false,
+        "execDependencies": false,
         "programs": []
       },
       "events": [
@@ -45,6 +46,7 @@
         "buildTools": false,
         "env": [],
         "execOwnFiles": false,
+        "execDependencies": false,
         "programs": []
       },
       "events": [
@@ -76,6 +78,7 @@
         "buildTools": false,
         "env": [],
         "execOwnFiles": false,
+        "execDependencies": false,
         "programs": []
       },
       "events": [
@@ -114,6 +117,7 @@
         "buildTools": false,
         "env": [],
         "execOwnFiles": false,
+        "execDependencies": false,
         "programs": []
       },
       "events": [
@@ -137,6 +141,7 @@
         "buildTools": true,
         "env": [],
         "execOwnFiles": false,
+        "execDependencies": false,
         "programs": []
       },
       "events": [
@@ -156,6 +161,7 @@
         "buildTools": false,
         "env": [],
         "execOwnFiles": false,
+        "execDependencies": false,
         "programs": []
       },
       "events": [

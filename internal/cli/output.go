@@ -93,6 +93,8 @@ func grantFlag(k allow.Kind, program string) string {
 	switch k {
 	case allow.OwnFile:
 		return "--exec-own"
+	case allow.DepFile:
+		return "--exec-deps"
 	case allow.BuildTool:
 		return "--build-tools"
 	case allow.Program:

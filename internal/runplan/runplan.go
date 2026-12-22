@@ -68,6 +68,9 @@ type Package struct {
 	// decoy tokens (spec D10, M21): fake values, generated for this run.
 	Home     string            `json:"home,omitempty"`
 	DecoyEnv map[string]string `json:"decoyEnv,omitempty"`
+	// Dependencies are the install paths of its own dependencies, from the
+	// lockfile (its package.json is its script's to rewrite).
+	Dependencies []string `json:"dependencies,omitempty"`
 }
 
 // Permissions it runs with. buildTools, execOwnFiles and programs are
@@ -77,6 +80,7 @@ type Permissions struct {
 	BuildTools   bool     `json:"buildTools"`
 	Env          []string `json:"env"`
 	ExecOwnFiles bool     `json:"execOwnFiles"`
+	ExecDeps     bool     `json:"execDependencies"`
 	Programs     []string `json:"programs"`
 }
 

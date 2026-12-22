@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -47,6 +48,9 @@ type Package struct {
 	DeniedByNPM bool
 	// Stale: node_modules has a different version (or nothing) at Path.
 	Stale bool
+	// Dependencies are the names in its dependencies and
+	// optionalDependencies, sorted.
+	Dependencies []string
 }
 
 // Inventory is everything guardpm needs to know from the lockfile.
@@ -67,6 +71,32 @@ func (inv Inventory) Scripted() []Package {
 	for _, p := range inv.Packages {
 		if p.Scripted {
 			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// DependencyPaths are the install paths of p's own dependencies, found the
+// way node looks them up: p's node_modules, then each one above it. One that
+// isn't in the lockfile is left out.
+func (inv Inventory) DependencyPaths(p Package) []string {
+	installed := map[string]bool{}
+	for _, q := range inv.Packages {
+		installed[q.Path] = true
+	}
+	var out []string
+	for _, name := range p.Dependencies {
+		for from := p.Path; ; {
+			at := path.Join(from, "node_modules", name)
+			if installed[at] {
+				out = append(out, at)
+				break
+			}
+			if from == "" {
+				break
+			}
+			i := strings.LastIndex(from, "node_modules/")
+			from = strings.TrimSuffix(from[:max(i, 0)], "/")
 		}
 	}
 	return out
@@ -108,6 +138,9 @@ type rawEntry struct {
 	DevOptional      bool            `json:"devOptional"`
 	HasInstallScript bool            `json:"hasInstallScript"`
 	Workspaces       json.RawMessage `json:"workspaces"`
+
+	Dependencies         map[string]string `json:"dependencies"`
+	OptionalDependencies map[string]string `json:"optionalDependencies"`
 }
 
 type rawManifest struct {
@@ -196,6 +229,14 @@ func Load(fsys fs.FS) (Inventory, error) {
 		if pkg.Name == "" {
 			pkg.Name = nameFromPath(p)
 		}
+		for _, deps := range []map[string]string{e.Dependencies, e.OptionalDependencies} {
+			for name := range deps {
+				if validDependency(name) && !slices.Contains(pkg.Dependencies, name) {
+					pkg.Dependencies = append(pkg.Dependencies, name)
+				}
+			}
+		}
+		slices.Sort(pkg.Dependencies)
 		if e.HasInstallScript {
 			pkg.Scripted, pkg.Reason = true, "lockfile"
 		}
@@ -303,6 +344,16 @@ func isInstallPath(p string) bool {
 func nameFromPath(p string) string {
 	i := strings.LastIndex(p, "node_modules/")
 	return p[i+len("node_modules/"):]
+}
+
+// validDependency: a name that can only be a folder of node_modules, since
+// it becomes a path.
+func validDependency(name string) bool {
+	scope, rest, scoped := strings.Cut(name, "/")
+	if !scoped {
+		scope, rest = "@", name
+	}
+	return strings.HasPrefix(scope, "@") && rest != "" && rest != "." && rest != ".." && !strings.Contains(rest, "/")
 }
 
 func isGit(resolved string) bool {

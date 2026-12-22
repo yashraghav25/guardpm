@@ -380,3 +380,31 @@ func TestAllowedSources(t *testing.T) {
 		t.Errorf("registry, private-registry, file: tarball and resolved-less packages must all be accepted: %+v", inv.Packages)
 	}
 }
+
+func TestDependencyPaths(t *testing.T) {
+	inv := Inventory{Packages: []Package{
+		{Path: "node_modules/a", Dependencies: []string{"@s/x", "b", "c", "missing"}},
+		{Path: "node_modules/a/node_modules/b"},
+		{Path: "node_modules/b"},
+		{Path: "node_modules/c"},
+		{Path: "node_modules/@s/x", Dependencies: []string{"c"}},
+		{Path: "node_modules/@s/x/node_modules/d", Dependencies: []string{"b", "c"}},
+		{Path: "node_modules/@s/x/node_modules/c"},
+	}}
+	for i, want := range map[int][]string{
+		0: {"node_modules/@s/x", "node_modules/a/node_modules/b", "node_modules/c"},
+		4: {"node_modules/@s/x/node_modules/c"},
+		5: {"node_modules/b", "node_modules/@s/x/node_modules/c"},
+	} {
+		if got := inv.DependencyPaths(inv.Packages[i]); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", inv.Packages[i].Path, got, want)
+		}
+	}
+	for name, want := range map[string]bool{
+		"a": true, "@s/x": true, "": false, "..": false, "@s/..": false, "../x": false, "a/b": false, "@s/x/y": false, "@s/": false,
+	} {
+		if validDependency(name) != want {
+			t.Errorf("validDependency(%q) = %v", name, !want)
+		}
+	}
+}

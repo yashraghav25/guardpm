@@ -12,9 +12,11 @@ projects with a `package-lock.json` (see [what it supports](#known-limitations))
 A policy file you commit, `guardpm.policy.json`, records which packages may
 do what.
 
-> **Status: MVP.** guardpm works and is tested on Ubuntu 22.04 and 24.04
-> (and WSL2), with Node 26 and npm 11. It hasn't had an outside security
-> review. Read [what it doesn't protect](#what-guardpm-doesnt-protect) and
+> **Status: early.** guardpm is tested on Ubuntu 22.04 and 24.04 (and
+> WSL2), with Node 26 and npm 11, and was
+> [run against popular npm packages](#tested-on-popular-npm-packages): 45 of
+> the 49 with install scripts that run on Linux work fully. It hasn't had an
+> outside security review. Read [what it doesn't protect](#what-guardpm-doesnt-protect) and
 > the [known limitations](#known-limitations) before relying on it.
 
 - [What guardpm protects](#what-guardpm-protects)
@@ -22,6 +24,7 @@ do what.
 - [Requirements](#requirements)
 - [Install](#install)
 - [Quick start](#quick-start)
+- [Tested on popular npm packages](#tested-on-popular-npm-packages)
 - [Approving packages](#approving-packages)
 - [The policy file](#the-policy-file)
 - [Commands, flags and exit codes](#commands-flags-and-exit-codes)
@@ -102,32 +105,53 @@ The [known limitations](#known-limitations) list the rest, precisely.
   is refused.
 - **On Ubuntu 23.10 and newer** (including 24.04), a one-time
   `sudo guardpm setup`: see [below](#ubuntu-2310-2404-and-newer).
-- **Go 1.27** to build guardpm.
+- **x86-64** for the release binary. On other architectures build from
+  source; those aren't tested.
 
 ## Install
 
-guardpm has no release binaries yet. Build it from source, at a commit
-you've reviewed:
+**1. Install guardpm.** The script downloads the latest
+[release](https://github.com/yashraghav25/guardpm/releases) binary, checks
+its SHA-256, and puts it in `/usr/local/bin` (it asks for sudo if it needs
+to). It's short; read it first:
 
 ```sh
-git clone https://github.com/yashraghav25/guardpm
-cd guardpm
-git checkout <commit>
-make build                                   # writes bin/guardpm
-sudo install -m 0755 bin/guardpm /usr/local/bin/guardpm
+curl -fsSLO https://raw.githubusercontent.com/yashraghav25/guardpm/main/install.sh
+less install.sh
+sh install.sh
 ```
 
-Then install bubblewrap, set up Ubuntu 23.10+ if that's what you run, and
-check the machine:
+`GUARDPM_VERSION=v0.1.0` picks a release, and `GUARDPM_BIN_DIR=~/bin`
+another folder. Each binary also has a signed attestation of the workflow
+run that built it:
+`gh attestation verify "$(command -v guardpm)" -R yashraghav25/guardpm`.
+
+**2. Install bubblewrap, and set up Ubuntu 23.10+:**
 
 ```sh
 sudo apt install bubblewrap      # or your distribution's package
 sudo guardpm setup               # Ubuntu 23.10+ only; prints "Not needed" elsewhere
+```
+
+**3. Check the machine.** `doctor` says how to fix whatever is missing:
+
+```sh
 guardpm doctor
 ```
 
-`guardpm doctor` checks everything guardpm needs and says how to fix what's
-missing. guardpm refuses to run as root; only `guardpm setup` needs sudo.
+guardpm refuses to run as root; only `guardpm setup` needs sudo.
+
+<details>
+<summary>Build from source instead (needs Go 1.27)</summary>
+
+```sh
+git clone https://github.com/yashraghav25/guardpm
+cd guardpm
+make build                                   # writes bin/guardpm
+sudo install -m 0755 bin/guardpm /usr/local/bin/guardpm
+```
+
+</details>
 
 ## Quick start
 
@@ -184,6 +208,85 @@ guardpm install left-pad@1.3.0
 npm adds it with its scripts turned off, then every install script runs as
 in `guardpm ci`.
 
+## Tested on popular npm packages
+
+In December 2026 guardpm was run against two sets of packages, each
+installed alone into a fresh project with an empty policy. Whenever the
+report suggested an approval, exactly that approval was applied and
+guardpm run again.
+
+| | Packages | Result |
+|---|---|---|
+| **The 100 most-downloaded npm packages** | 98 have no install scripts | Installed as usual, about 0.1 s slower than npm |
+| | 2 have them (`esbuild`, `pnpm`) | `pnpm` works as is, `esbuild` with one approval |
+| **50 popular packages with install scripts** | **31** | **Work with no approval** |
+| | **14** | **Work once you approve what the report suggests** (9 after one round, 5 after two) |
+| | 1 | `puppeteer` installs, but without its browser: see below |
+| | 3 | Don't work: see below |
+| | 1 | `fsevents` is macOS-only, so there was nothing to test |
+
+The second set exists because install scripts are rare: only 7 of the 1,597
+most-downloaded packages have one. Its 50 were picked by hand from
+well-known packages and ranked by downloads, so it isn't a strict "top 50".
+
+**Does an approved package really work?** Each package was also installed
+with plain `npm ci`, then imported from both installs. All 45 that could be
+compared behaved the same.
+
+**False alarms:** none of the 148 packages installed set off a decoy or canary hard
+block, and guardpm never crashed.
+
+**Speed:** `guardpm ci` took about 0.1 s longer than
+`npm ci --ignore-scripts` when there was nothing to run, and about 0.5 s
+longer with one short install script.
+
+### Packages that need an approval
+
+| Package | Approve with | Why |
+|---|---|---|
+| `esbuild` | `--exec-deps` | Runs the binary from its platform package |
+| `@bufbuild/buf` | `--exec-deps` | Same |
+| `@prisma/engines` | `--net binaries.prisma.sh` | Downloads its engine |
+| `onnxruntime-node` | `--net api.nuget.org` | Downloads GPU libraries |
+| `mongodb-memory-server` | `--net fastdl.mongodb.org` | Downloads MongoDB |
+| `@openapitools/openapi-generator-cli` | `--net opencollective.com` | Only shows a donation banner |
+| `ffmpeg-static`, `sqlite3` | `--net github.com`, then `--net release-assets.githubusercontent.com` | Download a prebuilt binary |
+| `canvas`, `keytar`, `kerberos` | The same two, and `--build-tools` | Download a prebuilt binary, or compile |
+| `cpu-features`, `node-pty`, `re2` | `--build-tools` | Compile native code |
+
+`ssh2` works without an approval, but installs without its optional
+`cpu-features` addon until you approve that.
+
+### Packages that don't work
+
+| Package | Why | What to do |
+|---|---|---|
+| `cypress`, `@playwright/browser-chromium` | They download a browser into `~/.cache`. Scripts only get a read-only decoy home. | Set `"allowScripts": {"cypress": false}` in `package.json`, and run `npx cypress install` (or `npx playwright install`) yourself, outside the sandbox. |
+| `puppeteer` | Installs, but without Chrome, for the same reason. guardpm warns about it. | `npx puppeteer browsers install` |
+| `bun` | Its script moves a binary out of another package's folder, which guardpm never allows. | Install bun another way. |
+
+### What this run changed
+
+It found real problems. Before it, 19 of the 50 stayed blocked, most with no
+approval that could have helped, and two passed but were quietly broken:
+Prisma got an engine for the wrong OpenSSL version, and puppeteer had no
+browser. The fixes: tools like `node-gyp-build` and `prebuild-install` run
+without a grant, `--exec-deps` is new, and the report now explains failures
+it used to leave unexplained.
+
+**Limits of this test:** one machine (WSL2, Ubuntu 24.04, x86-64, Node 26,
+npm 11), one version of each package, installed on its own rather than in a
+real project. "Works" means it installs and imports, not that its own tests
+pass. The raw data is in
+[bench/compat/results.json](bench/compat/results.json). To repeat it on
+Linux:
+
+```sh
+make build
+node bench/compat/run.mjs bin/guardpm /tmp/guardpm-compat
+node bench/compat/summary.mjs
+```
+
 ## Approving packages
 
 Each package with install scripts has a **status** in each run:
@@ -217,9 +320,15 @@ The grants:
 | `--net HOST` | HTTP(S) connections to exactly this hostname (repeatable). No wildcards, no IP addresses. |
 | `--build-tools` | Compilers and build tools (`cc`, `make`, `python3`, …), for native addons. |
 | `--exec-own` | Running files from the package's own folder (an `install.sh`, a downloaded binary). |
+| `--exec-deps` | Running programs shipped by the package's own dependencies (esbuild's platform binary, say). |
 | `--env NAME` | Passing your environment variable `NAME` to its scripts (repeatable). |
 | `--allow-program NAME` | A system program beyond the default list, by name (repeatable). Network tools, shells, interpreters and privilege tools are refused. |
 | `--note TEXT` | A note for reviewers, kept in the policy. |
+
+A package may need a second round: once it reaches a host, it may be
+redirected to another (`github.com` downloads come from
+`release-assets.githubusercontent.com`). Run `guardpm ci` again and the
+report suggests the next grant.
 
 Running `approve` again adds to a package's grants. To take a grant away,
 edit `guardpm.policy.json`; the diff shows it. Granting both `--exec-own`
@@ -240,6 +349,7 @@ stay small:
       "permissions": {
         "buildTools": false,
         "env": [],
+        "execDependencies": false,
         "execOwnFiles": false,
         "network": [
           "downloads.example.com"
@@ -267,6 +377,7 @@ stay small:
 | `.permissions.buildTools` | Whether compilers and build tools may run. |
 | `.permissions.env` | Your environment variables passed to its scripts, by name. |
 | `.permissions.execOwnFiles` | Whether files in its own folder may be run. |
+| `.permissions.execDependencies` | Whether programs in its dependencies' folders may be run. |
 | `.permissions.programs` | Extra system programs, by name. |
 | `.note` | Free text from whoever approved it. |
 
@@ -334,35 +445,8 @@ jobs:
         with:
           node-version: 26
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.27"
-          cache: false
-
-      - name: Install bubblewrap
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq bubblewrap
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: yashraghav25/guardpm
-          ref: <commit>
-          path: .guardpm
-          persist-credentials: false
-
-      - name: Install guardpm
-        run: |
-          make -C .guardpm build
-          sudo install -m 0755 .guardpm/bin/guardpm /usr/local/bin/guardpm
-          rm -rf .guardpm
-
-      # ubuntu-24.04 restricts user namespaces: let bubblewrap create them.
-      - name: guardpm setup
-        run: sudo guardpm setup
-
-      - name: guardpm doctor
-        run: guardpm doctor
+      # Installs bubblewrap and guardpm, and runs `guardpm setup` and `doctor`.
+      - uses: yashraghav25/guardpm@v0.1.0
 
       - name: Install dependencies
         run: guardpm ci --frozen-policy --json guardpm-report.json
@@ -370,8 +454,9 @@ jobs:
 
 Notes:
 
-- **Pin what you install.** Replace `<commit>` with a guardpm commit you've
-  reviewed, and pin actions by commit, as above.
+- **Pin what you install.** Tags can be moved: for a fixed version, use the
+  action by commit, with `version: v0.1.0` under `with:` so it still knows
+  which release to install.
 - **The JSON report** (`guardpm-report.json`) is written whatever the
   outcome, so a later step can upload it as an artifact or read it.
 - **Don't give the install step secrets.** guardpm keeps your environment
@@ -525,6 +610,8 @@ inspect.
    workspaces; no git, remote-URL or local-folder dependencies (local
    tarballs are fine); `package-lock.json` version 2 or 3 only. guardpm
    refuses such projects rather than run them unchecked.
+   Packages whose scripts download into your home folder, or change another
+   package's files, [don't work](#packages-that-dont-work).
 9. **Linux only.** macOS and native Windows aren't supported; WSL2 is.
 
 **How detection works, and where it stops**
@@ -564,3 +651,7 @@ The design and the evidence behind each decision are in
 and [docs/milestones.md](docs/milestones.md). To work on guardpm: `make
 test` runs the unit tests; `make test-integration` needs Linux,
 bubblewrap and, on Ubuntu 23.10+, `sudo guardpm setup`.
+
+## License
+
+[MIT](LICENSE)

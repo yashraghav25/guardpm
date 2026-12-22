@@ -3,6 +3,7 @@ package allow
 import (
 	"debug/elf"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,4 +57,31 @@ func (OS) Interpreter(p string) (string, error) {
 func (OS) IsSetID(p string) bool {
 	fi, err := os.Stat(p)
 	return err == nil && fi.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0
+}
+
+func (OS) Shebang(p string) string {
+	f, err := os.Open(p)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b := make([]byte, 128)
+	n, _ := io.ReadFull(f, b)
+	line, _, _ := strings.Cut(string(b[:n]), "\n")
+	if !strings.HasPrefix(line, "#!") {
+		return ""
+	}
+	return strings.TrimSuffix(line[2:], "\r")
+}
+
+func (OS) List(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name()
+	}
+	return names
 }

@@ -63,6 +63,8 @@ Each attack is a synthetic package (or upgrade pair) in `bench/attacks/`, built 
 
 ## 2. Compatibility and false positives (Q-B)
 
+**First run, December 2026:** the top 100 packages and 50 popular ones with install scripts (`bench/compat/`). Results are in the [README](../README.md#tested-on-popular-npm-packages). Still to do from the plan below: the top 500 and the real projects.
+
 **Corpus:**
 1. **Top 500 npm packages by weekly downloads**, snapshot date and list recorded. Each one is installed alone into a fresh project with a generated lockfile.
 2. **The "heavy" list**, known to have meaningful install scripts: `esbuild`, `@swc/core`, `sharp`, `better-sqlite3`, `sqlite3`, `bcrypt`, `canvas`, `puppeteer`, `playwright`, `prisma`/`@prisma/client`, `cypress`, `electron`, `node-gyp`-based addons, `core-js`, `husky`, `protobufjs`, `msw`, `nx`, `turbo`.

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/yashraghav25/guardpm/internal/allow"
+	"github.com/yashraghav25/guardpm/internal/runplan"
+	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
 
 // tail keeps the last max bytes written to it.
@@ -105,6 +108,8 @@ func grantHint(k allow.Kind, name, program string) string {
 	switch k {
 	case allow.OwnFile:
 		return fmt.Sprintf("files in its own folder run only with `guardpm approve %s --exec-own`", name)
+	case allow.DepFile:
+		return fmt.Sprintf("files of its dependencies run only with `guardpm approve %s --exec-deps`", name)
 	case allow.BuildTool:
 		return fmt.Sprintf("compilers and build tools run only with `guardpm approve %s --build-tools`", name)
 	case allow.Program:
@@ -113,4 +118,63 @@ func grantHint(k allow.Kind, name, program string) string {
 		return "no grant allows it: network tools, other shells and interpreters, and privileged programs never run in an install script (spec D7)"
 	}
 	return "install scripts may run only node, sh, basic shell tools and the programs granted to them (spec D7)"
+}
+
+// homeWriteFailed is a failed write to the home folder, in node's wording
+// ("ENOENT: no such file or directory, mkdir '/home/sandbox/.cache'").
+var homeWriteFailed = regexp.MustCompile(`(?:ENOENT|EROFS|EACCES|EPERM): [^\n']*, (?:mkdir|open|copyfile|rename|symlink) '` + sandbox.InsideHome + `(/[^'\n]*)'`)
+
+func homeWrite(output string) string {
+	m := homeWriteFailed.FindStringSubmatch(output)
+	if m == nil {
+		return ""
+	}
+	return "~" + m[1]
+}
+
+// mayNeed guesses what a script that failed was refused, when its output
+// doesn't say: many catch the error and give up with one of their own
+// (bun, and buildcheck's "Unable to detect compiler type").
+func mayNeed(script, wd string, l allow.Layout, perms runplan.Permissions) []string {
+	var out []string
+	_, err := os.Stat(filepath.Join(wd, "binding.gyp"))
+	if !perms.BuildTools && (err == nil || strings.Contains(script, "node-gyp")) {
+		out = append(out, "--build-tools")
+	}
+	if !perms.ExecDeps && slices.ContainsFunc(allow.DepDirs(allow.OS{}, l), holdsProgram) {
+		out = append(out, "--exec-deps")
+	}
+	return out
+}
+
+// holdsProgram: dir has an executable binary in it, outside any nested
+// node_modules.
+func holdsProgram(dir string) bool {
+	found, left := false, 5000
+	filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		left--
+		switch {
+		case err != nil || left < 0:
+			return filepath.SkipAll
+		case d.IsDir() && d.Name() == "node_modules":
+			return filepath.SkipDir
+		case d.Type().IsRegular() && !strings.HasSuffix(p, ".node") && !strings.Contains(d.Name(), ".so") &&
+			(allow.OS{}).IsExecutableFile(p) && isELF(p):
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
+}
+
+func isELF(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	magic := make([]byte, 4)
+	_, err = io.ReadFull(f, magic)
+	return err == nil && string(magic) == "\x7fELF"
 }

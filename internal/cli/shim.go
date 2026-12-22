@@ -126,10 +126,19 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 	}
 	// The programs it may run and where it may write, from its permissions
 	// (spec D7, M17). __exec applies them with Landlock inside the sandbox.
-	layout := allow.Layout{NodeDir: plan.NodeDir, ProjectDir: plan.ProjectDir, PackageDir: wd}
+	layout := allow.Layout{NodeDir: plan.NodeDir, ProjectDir: plan.ProjectDir, PackageDir: wd,
+		BinDirs: binDirs(os.Getenv("PATH"), plan.ProjectDir)}
+	for _, p := range id.Package.Dependencies {
+		layout.DepDirs = append(layout.DepDirs, filepath.Join(plan.ProjectDir, p))
+	}
+	for _, p := range plan.Packages {
+		if !p.DeniedByNPM {
+			layout.RunningDirs = append(layout.RunningDirs, filepath.Join(plan.ProjectDir, p.Path))
+		}
+	}
 	perms := id.Package.Permissions
 	rules, err := allow.For(allow.OS{}, allow.Grants{
-		BuildTools: perms.BuildTools, ExecOwnFiles: perms.ExecOwnFiles, Programs: perms.Programs,
+		BuildTools: perms.BuildTools, ExecOwnFiles: perms.ExecOwnFiles, ExecDeps: perms.ExecDeps, Programs: perms.Programs,
 	}, layout)
 	if err != nil {
 		return refuseAndRecord("%v", err)
@@ -186,6 +195,7 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 			entry.Name, entry.Version, entry.Event, timeout)
 		code = timeoutExit
 	}
+	entry.HomePath = homeWrite(errTail.String()) // even if it exits 0: puppeteer only warns
 	if code != 0 {
 		// Name any program Landlock kept it from running, and the grant
 		// that would allow it (spec D7: "tried to execute <file>").
@@ -195,6 +205,9 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "guardpm: %s@%s tried to execute %s, which its permissions don't allow: %s\n",
 				entry.Name, entry.Version, p, grantHint(kind, entry.Name, program))
 			entry.Allow = append(entry.Allow, grantFlag(kind, program))
+		}
+		if len(entry.TriedToExecute) == 0 && entry.HomePath == "" && !res.TimedOut {
+			entry.MayNeed = mayNeed(script, wd, layout, perms)
 		}
 	}
 	entry.DurationMs, entry.ExitCode, entry.TimedOut = res.Duration.Milliseconds(), code, res.TimedOut
@@ -216,6 +229,18 @@ func runShim(args []string, stdout, stderr io.Writer) int {
 		return ExitOK
 	}
 	return code
+}
+
+// binDirs are the project's node_modules/.bin folders on path, which npm
+// puts there for the script.
+func binDirs(path, project string) []string {
+	var out []string
+	for _, dir := range filepath.SplitList(path) {
+		if filepath.Base(dir) == ".bin" && strings.HasPrefix(filepath.Clean(dir), filepath.Join(project, "node_modules")+"/") {
+			out = append(out, filepath.Clean(dir))
+		}
+	}
+	return out
 }
 
 // logPath is how the run log names the folder npm ran a script in: the
@@ -272,6 +297,9 @@ func npmVariables(environ []string) map[string]string {
 	out := map[string]string{}
 	for _, kv := range environ {
 		k, v, _ := strings.Cut(kv, "=")
+		if k == "npm_config_script_shell" {
+			continue // the shim itself: not in the inner sandbox, where a nested "npm run" would look for it
+		}
 		if strings.HasPrefix(k, "npm_") && envName.MatchString(k) && !sandbox.Reserved(k) {
 			out[k] = v
 		}

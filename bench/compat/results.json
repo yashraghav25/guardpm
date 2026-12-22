@@ -1,0 +1,4651 @@
+{
+ "date": "2026-12-22",
+ "corpusDate": "2026-12-22",
+ "environment": {
+  "guardpm": "guardpm dev go1.27.4 linux/amd64",
+  "node": "v26.14.0",
+  "npm": "11.21.3",
+  "bubblewrap": "bubblewrap 0.9.0",
+  "kernel": "6.18.58.1-microsoft-standard-WSL2"
+ },
+ "top": [
+  {
+   "name": "semver",
+   "version": "7.8.6",
+   "rank": 1,
+   "weeklyDownloads": 1290619480,
+   "rounds": [
+    {
+     "ms": 717,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "minimatch",
+   "version": "11.0.21",
+   "rank": 2,
+   "weeklyDownloads": 1073337216,
+   "rounds": [
+    {
+     "ms": 1108,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 4,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "debug",
+   "version": "4.4.3",
+   "rank": 3,
+   "weeklyDownloads": 1037402048,
+   "rounds": [
+    {
+     "ms": 606,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "ansi-styles",
+   "version": "7.0.0",
+   "rank": 4,
+   "weeklyDownloads": 998651843,
+   "rounds": [
+    {
+     "ms": 632,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "brace-expansion",
+   "version": "5.1.6",
+   "rank": 5,
+   "weeklyDownloads": 915704344,
+   "rounds": [
+    {
+     "ms": 1138,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "commander",
+   "version": "15.1.0",
+   "rank": 6,
+   "weeklyDownloads": 876177522,
+   "rounds": [
+    {
+     "ms": 606,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "lru-cache",
+   "version": "11.6.6",
+   "rank": 7,
+   "weeklyDownloads": 869539104,
+   "rounds": [
+    {
+     "ms": 799,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "ms",
+   "version": "2.1.3",
+   "rank": 8,
+   "weeklyDownloads": 835071534,
+   "rounds": [
+    {
+     "ms": 411,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "picomatch",
+   "version": "4.0.7",
+   "rank": 9,
+   "weeklyDownloads": 785108781,
+   "rounds": [
+    {
+     "ms": 680,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "string-width",
+   "version": "9.0.0",
+   "rank": 10,
+   "weeklyDownloads": 778239588,
+   "rounds": [
+    {
+     "ms": 1126,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 4,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "strip-ansi",
+   "version": "8.0.0",
+   "rank": 11,
+   "weeklyDownloads": 743050238,
+   "rounds": [
+    {
+     "ms": 1118,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "@types/node",
+   "version": "26.6.12",
+   "rank": 12,
+   "weeklyDownloads": 738741938,
+   "rounds": [
+    {
+     "ms": 1204,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "ansi-regex",
+   "version": "6.6.0",
+   "rank": 13,
+   "weeklyDownloads": 735547346,
+   "rounds": [
+    {
+     "ms": 468,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "tslib",
+   "version": "2.9.1",
+   "rank": 14,
+   "weeklyDownloads": 735055067,
+   "rounds": [
+    {
+     "ms": 576,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "supports-color",
+   "version": "11.0.0",
+   "rank": 15,
+   "weeklyDownloads": 718953554,
+   "rounds": [
+    {
+     "ms": 585,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "chalk",
+   "version": "6.0.1",
+   "rank": 16,
+   "weeklyDownloads": 707993708,
+   "rounds": [
+    {
+     "ms": 639,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "wrap-ansi",
+   "version": "11.0.0",
+   "rank": 17,
+   "weeklyDownloads": 640907976,
+   "rounds": [
+    {
+     "ms": 634,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 6,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "balanced-match",
+   "version": "5.0.2",
+   "rank": 18,
+   "weeklyDownloads": 635170457,
+   "rounds": [
+    {
+     "ms": 1155,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "emoji-regex",
+   "version": "11.0.0",
+   "rank": 19,
+   "weeklyDownloads": 631042335,
+   "rounds": [
+    {
+     "ms": 666,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "undici-types",
+   "version": "8.14.1",
+   "rank": 20,
+   "weeklyDownloads": 580891829,
+   "rounds": [
+    {
+     "ms": 567,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "ajv",
+   "version": "8.20.0",
+   "rank": 21,
+   "weeklyDownloads": 576356388,
+   "rounds": [
+    {
+     "ms": 1070,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 5,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "type-fest",
+   "version": "6.0.3",
+   "rank": 22,
+   "weeklyDownloads": 572884492,
+   "rounds": [
+    {
+     "ms": 1727,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "glob",
+   "version": "15.0.9",
+   "rank": 23,
+   "weeklyDownloads": 570727563,
+   "rounds": [
+    {
+     "ms": 645,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 6,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "eslint-visitor-keys",
+   "version": "5.0.1",
+   "rank": 24,
+   "weeklyDownloads": 561855971,
+   "rounds": [
+    {
+     "ms": 531,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "entities",
+   "version": "9.0.0",
+   "rank": 25,
+   "weeklyDownloads": 551922647,
+   "rounds": [
+    {
+     "ms": 669,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "readable-stream",
+   "version": "4.8.0",
+   "rank": 26,
+   "weeklyDownloads": 546009322,
+   "rounds": [
+    {
+     "ms": 1204,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 10,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "escape-string-regexp",
+   "version": "5.0.0",
+   "rank": 27,
+   "weeklyDownloads": 540605630,
+   "rounds": [
+    {
+     "ms": 536,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "source-map",
+   "version": "0.8.0",
+   "rank": 28,
+   "weeklyDownloads": 532963245,
+   "rounds": [
+    {
+     "ms": 1186,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "zod",
+   "version": "4.6.7",
+   "rank": 29,
+   "weeklyDownloads": 521606263,
+   "rounds": [
+    {
+     "ms": 1255,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "react-is",
+   "version": "19.3.1",
+   "rank": 30,
+   "weeklyDownloads": 520417288,
+   "rounds": [
+    {
+     "ms": 624,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "json-schema-traverse",
+   "version": "1.0.0",
+   "rank": 31,
+   "weeklyDownloads": 519038310,
+   "rounds": [
+    {
+     "ms": 405,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "which",
+   "version": "7.0.0",
+   "rank": 32,
+   "weeklyDownloads": 518254972,
+   "rounds": [
+    {
+     "ms": 1131,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "ws",
+   "version": "8.23.4",
+   "rank": 33,
+   "weeklyDownloads": 500128684,
+   "rounds": [
+    {
+     "ms": 1067,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "safe-buffer",
+   "version": "5.2.1",
+   "rank": 34,
+   "weeklyDownloads": 498755155,
+   "rounds": [
+    {
+     "ms": 370,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "color-name",
+   "version": "2.1.1",
+   "rank": 35,
+   "weeklyDownloads": 497642194,
+   "rounds": [
+    {
+     "ms": 580,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "p-limit",
+   "version": "7.3.3",
+   "rank": 36,
+   "weeklyDownloads": 492432800,
+   "rounds": [
+    {
+     "ms": 1048,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "typescript",
+   "version": "7.1.2",
+   "rank": 37,
+   "weeklyDownloads": 491754761,
+   "rounds": [
+    {
+     "ms": 2582,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 22,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "iconv-lite",
+   "version": "0.7.3",
+   "rank": 38,
+   "weeklyDownloads": 484282452,
+   "rounds": [
+    {
+     "ms": 1231,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "color-convert",
+   "version": "3.1.3",
+   "rank": 39,
+   "weeklyDownloads": 481791824,
+   "rounds": [
+    {
+     "ms": 566,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "ignore",
+   "version": "7.0.18",
+   "rank": 40,
+   "weeklyDownloads": 480462866,
+   "rounds": [
+    {
+     "ms": 634,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "mime-db",
+   "version": "1.54.0",
+   "rank": 41,
+   "weeklyDownloads": 478260760,
+   "rounds": [
+    {
+     "ms": 570,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "postcss",
+   "version": "8.5.35",
+   "rank": 42,
+   "weeklyDownloads": 475134631,
+   "rounds": [
+    {
+     "ms": 1296,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 4,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "esbuild",
+   "version": "0.28.2",
+   "rank": 43,
+   "weeklyDownloads": 471039138,
+   "rounds": [
+    {
+     "ms": 1848,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "esbuild",
+       "version": "0.28.2",
+       "verdict": "needs-approval",
+       "durationMs": 227,
+       "triedToExecute": [
+        "<projects>/esbuild/node_modules/@esbuild/linux-x64/bin/esbuild"
+       ],
+       "approve": "guardpm approve esbuild --exec-deps",
+       "output": [
+        "    Buffer(1264) [Uint8Array] [",
+        "      110, 111, 100, 101,  58,  99, 104, 105, 108, 100,  95, 112,",
+        "      114, 111,  99, 101, 115, 115,  58,  49,  48,  51,  56,  10,",
+        "       32,  32,  32,  32, 116, 104, 114, 111, 119,  32, 101, 114,",
+        "      114,  59,  10,  32,  32,  32,  32,  94,  10,  10,  60, 114,",
+        "      101, 102,  32,  42,  49,  62,  32,  69, 114, 114, 111, 114,",
+        "       58,  32, 115, 112,  97, 119, 110,  83, 121, 110,  99,  32,",
+        "       47, 104, 111, 109, 101,  47,  99, 104, 114, 111, 110, 105,",
+        "       99,  47, 103,  98, 101, 110,  99, 104,  47,  97, 102, 116,",
+        "      101, 114,  47, 112,",
+        "      ... 1164 more items",
+        "    ]",
+        "  ],",
+        "  pid: 23,",
+        "  stdout: Buffer(0) [Uint8Array] [],",
+        "  stderr: Buffer(1264) [Uint8Array] [",
+        "    110, 111, 100, 101,  58,  99, 104, 105, 108, 100,  95, 112,",
+        "    114, 111,  99, 101, 115, 115,  58,  49,  48,  51,  56,  10,",
+        "     32,  32,  32,  32, 116, 104, 114, 111, 119,  32, 101, 114,",
+        "    114,  59,  10,  32,  32,  32,  32,  94,  10,  10,  60, 114,",
+        "    101, 102,  32,  42,  49,  62,  32,  69, 114, 114, 111, 114,",
+        "     58,  32, 115, 112,  97, 119, 110,  83, 121, 110,  99,  32,",
+        "     47, 104, 111, 109, 101,  47,  99, 104, 114, 111, 110, 105,",
+        "     99,  47, 103,  98, 101, 110,  99, 104,  47,  97, 102, 116,",
+        "    101, 114,  47, 112,",
+        "    ... 1164 more items",
+        "  ]",
+        "}",
+        "",
+        "Node.js v26.14.0"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 1665,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "esbuild",
+       "version": "0.28.2",
+       "verdict": "ok",
+       "durationMs": 219
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve esbuild --exec-deps"
+   ],
+   "installed": 27,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 791
+   },
+   "treeDiff": {
+    "count": 1,
+    "files": [
+     "differs: esbuild/bin/esbuild"
+    ]
+   }
+  },
+  {
+   "name": "glob-parent",
+   "version": "7.0.0",
+   "rank": 44,
+   "weeklyDownloads": 459562630,
+   "rounds": [
+    {
+     "ms": 1060,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 4,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "find-up",
+   "version": "8.0.0",
+   "rank": 45,
+   "weeklyDownloads": 459178478,
+   "rounds": [
+    {
+     "ms": 1729,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 6,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "mime-types",
+   "version": "3.0.2",
+   "rank": 46,
+   "weeklyDownloads": 458815258,
+   "rounds": [
+    {
+     "ms": 888,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "isexe",
+   "version": "4.0.0",
+   "rank": 47,
+   "weeklyDownloads": 452102079,
+   "rounds": [
+    {
+     "ms": 703,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "locate-path",
+   "version": "8.0.0",
+   "rank": 48,
+   "weeklyDownloads": 451341970,
+   "rounds": [
+    {
+     "ms": 665,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 4,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "path-key",
+   "version": "4.0.0",
+   "rank": 49,
+   "weeklyDownloads": 451155472,
+   "rounds": [
+    {
+     "ms": 1949,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "signal-exit",
+   "version": "4.1.0",
+   "rank": 50,
+   "weeklyDownloads": 450808883,
+   "rounds": [
+    {
+     "ms": 946,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "p-locate",
+   "version": "7.0.0",
+   "rank": 51,
+   "weeklyDownloads": 449311048,
+   "rounds": [
+    {
+     "ms": 1646,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 3,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "agent-base",
+   "version": "9.0.0",
+   "rank": 52,
+   "weeklyDownloads": 447586213,
+   "rounds": [
+    {
+     "ms": 793,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "@babel/types",
+   "version": "8.1.8",
+   "rank": 53,
+   "weeklyDownloads": 441188609,
+   "rounds": [
+    {
+     "ms": 1334,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 3,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "js-yaml",
+   "version": "5.6.1",
+   "rank": 54,
+   "weeklyDownloads": 439581506,
+   "rounds": [
+    {
+     "ms": 1262,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "@babel/parser",
+   "version": "8.1.9",
+   "rank": 55,
+   "weeklyDownloads": 439229513,
+   "rounds": [
+    {
+     "ms": 1427,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 4,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "yallist",
+   "version": "5.0.0",
+   "rank": 56,
+   "weeklyDownloads": 438628281,
+   "rounds": [
+    {
+     "ms": 825,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "magic-string",
+   "version": "1.5.2",
+   "rank": 57,
+   "weeklyDownloads": 436989666,
+   "rounds": [
+    {
+     "ms": 1371,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "has-flag",
+   "version": "5.0.1",
+   "rank": 58,
+   "weeklyDownloads": 432410199,
+   "rounds": [
+    {
+     "ms": 827,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "nanoid",
+   "version": "6.0.2",
+   "rank": 59,
+   "weeklyDownloads": 432374763,
+   "rounds": [
+    {
+     "ms": 899,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "https-proxy-agent",
+   "version": "9.1.0",
+   "rank": 60,
+   "weeklyDownloads": 427898117,
+   "rounds": [
+    {
+     "ms": 878,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 5,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "yargs-parser",
+   "version": "22.0.1",
+   "rank": 61,
+   "weeklyDownloads": 421535105,
+   "rounds": [
+    {
+     "ms": 826,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "content-type",
+   "version": "3.1.1",
+   "rank": 62,
+   "weeklyDownloads": 421268593,
+   "rounds": [
+    {
+     "ms": 856,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "@jridgewell/trace-mapping",
+   "version": "0.3.31",
+   "rank": 63,
+   "weeklyDownloads": 420635340,
+   "rounds": [
+    {
+     "ms": 845,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 3,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "yargs",
+   "version": "18.2.1",
+   "rank": 64,
+   "weeklyDownloads": 419792408,
+   "rounds": [
+    {
+     "ms": 1439,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 15,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "@esbuild/linux-x64",
+   "version": "0.28.2",
+   "rank": 65,
+   "weeklyDownloads": 419153078,
+   "rounds": [
+    {
+     "ms": 733,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "js-tokens",
+   "version": "10.0.3",
+   "rank": 66,
+   "weeklyDownloads": 418099788,
+   "rounds": [
+    {
+     "ms": 870,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "@babel/helper-validator-identifier",
+   "version": "8.1.8",
+   "rank": 67,
+   "weeklyDownloads": 417154885,
+   "rounds": [
+    {
+     "ms": 590,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "string_decoder",
+   "version": "1.4.0",
+   "rank": 68,
+   "weeklyDownloads": 414041041,
+   "rounds": [
+    {
+     "ms": 558,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "argparse",
+   "version": "3.0.5",
+   "rank": 69,
+   "weeklyDownloads": 410139338,
+   "rounds": [
+    {
+     "ms": 590,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "uuid",
+   "version": "14.0.3",
+   "rank": 70,
+   "weeklyDownloads": 397247004,
+   "rounds": [
+    {
+     "ms": 814,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "@babel/code-frame",
+   "version": "8.1.8",
+   "rank": 71,
+   "weeklyDownloads": 396260180,
+   "rounds": [
+    {
+     "ms": 1044,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 3,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "cross-spawn",
+   "version": "8.0.0",
+   "rank": 72,
+   "weeklyDownloads": 395372054,
+   "rounds": [
+    {
+     "ms": 1218,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 4,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "undici",
+   "version": "8.14.1",
+   "rank": 73,
+   "weeklyDownloads": 394000386,
+   "rounds": [
+    {
+     "ms": 1241,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "cliui",
+   "version": "9.0.1",
+   "rank": 74,
+   "weeklyDownloads": 391913433,
+   "rounds": [
+    {
+     "ms": 546,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 8,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "@jridgewell/sourcemap-codec",
+   "version": "1.6.0",
+   "rank": 75,
+   "weeklyDownloads": 391106610,
+   "rounds": [
+    {
+     "ms": 575,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "pnpm",
+   "version": "12.30.1",
+   "rank": 76,
+   "weeklyDownloads": 389320282,
+   "rounds": [
+    {
+     "ms": 5016,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "pnpm",
+       "version": "12.30.1",
+       "verdict": "pinned",
+       "durationMs": 415
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 17,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "fails: ERR_MODULE_NOT_FOUND",
+    "npm": "fails: ERR_MODULE_NOT_FOUND"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 3072
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "isarray",
+   "version": "2.0.5",
+   "rank": 77,
+   "weeklyDownloads": 387239049,
+   "rounds": [
+    {
+     "ms": 792,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "whatwg-url",
+   "version": "17.3.2",
+   "rank": 78,
+   "weeklyDownloads": 386191449,
+   "rounds": [
+    {
+     "ms": 2355,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 5,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "picocolors",
+   "version": "1.1.1",
+   "rank": 79,
+   "weeklyDownloads": 384992433,
+   "rounds": [
+    {
+     "ms": 514,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "is-fullwidth-code-point",
+   "version": "5.1.0",
+   "rank": 80,
+   "weeklyDownloads": 384919937,
+   "rounds": [
+    {
+     "ms": 754,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "acorn",
+   "version": "8.19.2",
+   "rank": 81,
+   "weeklyDownloads": 379282967,
+   "rounds": [
+    {
+     "ms": 897,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "hasown",
+   "version": "2.0.4",
+   "rank": 82,
+   "weeklyDownloads": 379191246,
+   "rounds": [
+    {
+     "ms": 1382,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "@babel/helper-string-parser",
+   "version": "8.1.8",
+   "rank": 83,
+   "weeklyDownloads": 378232416,
+   "rounds": [
+    {
+     "ms": 623,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "webidl-conversions",
+   "version": "8.0.1",
+   "rank": 84,
+   "weeklyDownloads": 375359226,
+   "rounds": [
+    {
+     "ms": 651,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "cookie",
+   "version": "2.0.2",
+   "rank": 85,
+   "weeklyDownloads": 375197406,
+   "rounds": [
+    {
+     "ms": 918,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "@types/estree",
+   "version": "1.0.11",
+   "rank": 86,
+   "weeklyDownloads": 372741474,
+   "rounds": [
+    {
+     "ms": 912,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "tr46",
+   "version": "7.0.0",
+   "rank": 87,
+   "weeklyDownloads": 371829975,
+   "rounds": [
+    {
+     "ms": 623,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "source-map-js",
+   "version": "1.3.0",
+   "rank": 88,
+   "weeklyDownloads": 366312266,
+   "rounds": [
+    {
+     "ms": 639,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "shebang-command",
+   "version": "2.0.0",
+   "rank": 89,
+   "weeklyDownloads": 363557688,
+   "rounds": [
+    {
+     "ms": 666,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "shebang-regex",
+   "version": "4.0.0",
+   "rank": 90,
+   "weeklyDownloads": 363417369,
+   "rounds": [
+    {
+     "ms": 1331,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "@oxc-project/types",
+   "version": "0.164.0",
+   "rank": 91,
+   "weeklyDownloads": 359195971,
+   "rounds": [
+    {
+     "ms": 1172,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "detect-libc",
+   "version": "2.1.2",
+   "rank": 92,
+   "weeklyDownloads": 358566945,
+   "rounds": [
+    {
+     "ms": 763,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "path-to-regexp",
+   "version": "9.0.1",
+   "rank": 93,
+   "weeklyDownloads": 356021423,
+   "rounds": [
+    {
+     "ms": 788,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "function-bind",
+   "version": "1.1.2",
+   "rank": 94,
+   "weeklyDownloads": 352439502,
+   "rounds": [
+    {
+     "ms": 620,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "@babel/generator",
+   "version": "8.1.9",
+   "rank": 95,
+   "weeklyDownloads": 352020989,
+   "rounds": [
+    {
+     "ms": 3176,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 11,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "json5",
+   "version": "2.2.3",
+   "rank": 96,
+   "weeklyDownloads": 347248958,
+   "rounds": [
+    {
+     "ms": 2094,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "@babel/traverse",
+   "version": "8.1.8",
+   "rank": 97,
+   "weeklyDownloads": 347040381,
+   "rounds": [
+    {
+     "ms": 1990,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 17,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "es-module-lexer",
+   "version": "3.0.6",
+   "rank": 98,
+   "weeklyDownloads": 345790699,
+   "rounds": [
+    {
+     "ms": 2235,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "yaml",
+   "version": "2.9.1",
+   "rank": 99,
+   "weeklyDownloads": 345733485,
+   "rounds": [
+    {
+     "ms": 1249,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  },
+  {
+   "name": "tinyglobby",
+   "version": "0.2.17",
+   "rank": 100,
+   "weeklyDownloads": 344272447,
+   "rounds": [
+    {
+     "ms": 1839,
+     "exitCode": 0,
+     "packages": [],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 3,
+   "withScripts": 0,
+   "outcome": "no-scripts"
+  }
+ ],
+ "scripted": [
+  {
+   "name": "esbuild",
+   "version": "0.28.2",
+   "rank": 43,
+   "weeklyDownloads": 471039138,
+   "rounds": [
+    {
+     "ms": 1848,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "esbuild",
+       "version": "0.28.2",
+       "verdict": "needs-approval",
+       "durationMs": 227,
+       "triedToExecute": [
+        "<projects>/esbuild/node_modules/@esbuild/linux-x64/bin/esbuild"
+       ],
+       "approve": "guardpm approve esbuild --exec-deps",
+       "output": [
+        "    Buffer(1264) [Uint8Array] [",
+        "      110, 111, 100, 101,  58,  99, 104, 105, 108, 100,  95, 112,",
+        "      114, 111,  99, 101, 115, 115,  58,  49,  48,  51,  56,  10,",
+        "       32,  32,  32,  32, 116, 104, 114, 111, 119,  32, 101, 114,",
+        "      114,  59,  10,  32,  32,  32,  32,  94,  10,  10,  60, 114,",
+        "      101, 102,  32,  42,  49,  62,  32,  69, 114, 114, 111, 114,",
+        "       58,  32, 115, 112,  97, 119, 110,  83, 121, 110,  99,  32,",
+        "       47, 104, 111, 109, 101,  47,  99, 104, 114, 111, 110, 105,",
+        "       99,  47, 103,  98, 101, 110,  99, 104,  47,  97, 102, 116,",
+        "      101, 114,  47, 112,",
+        "      ... 1164 more items",
+        "    ]",
+        "  ],",
+        "  pid: 23,",
+        "  stdout: Buffer(0) [Uint8Array] [],",
+        "  stderr: Buffer(1264) [Uint8Array] [",
+        "    110, 111, 100, 101,  58,  99, 104, 105, 108, 100,  95, 112,",
+        "    114, 111,  99, 101, 115, 115,  58,  49,  48,  51,  56,  10,",
+        "     32,  32,  32,  32, 116, 104, 114, 111, 119,  32, 101, 114,",
+        "    114,  59,  10,  32,  32,  32,  32,  94,  10,  10,  60, 114,",
+        "    101, 102,  32,  42,  49,  62,  32,  69, 114, 114, 111, 114,",
+        "     58,  32, 115, 112,  97, 119, 110,  83, 121, 110,  99,  32,",
+        "     47, 104, 111, 109, 101,  47,  99, 104, 114, 111, 110, 105,",
+        "     99,  47, 103,  98, 101, 110,  99, 104,  47,  97, 102, 116,",
+        "    101, 114,  47, 112,",
+        "    ... 1164 more items",
+        "  ]",
+        "}",
+        "",
+        "Node.js v26.14.0"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 1665,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "esbuild",
+       "version": "0.28.2",
+       "verdict": "ok",
+       "durationMs": 219
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve esbuild --exec-deps"
+   ],
+   "installed": 27,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 791
+   },
+   "treeDiff": {
+    "count": 1,
+    "files": [
+     "differs: esbuild/bin/esbuild"
+    ]
+   }
+  },
+  {
+   "name": "core-js",
+   "version": "3.52.0",
+   "rank": 2,
+   "weeklyDownloads": 105921071,
+   "rounds": [
+    {
+     "ms": 6115,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "core-js",
+       "version": "3.52.0",
+       "verdict": "pinned",
+       "durationMs": 112
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 5601
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "@parcel/watcher",
+   "version": "2.6.0",
+   "rank": 3,
+   "weeklyDownloads": 69361724,
+   "rounds": [
+    {
+     "ms": 2088,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "@parcel/watcher",
+       "version": "2.6.0",
+       "verdict": "pinned",
+       "durationMs": 100
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 18,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 1591
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "@swc/core",
+   "version": "1.16.32",
+   "rank": 4,
+   "weeklyDownloads": 66087912,
+   "rounds": [
+    {
+     "ms": 3252,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "@swc/core",
+       "version": "1.16.32",
+       "verdict": "pinned",
+       "durationMs": 107
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 15,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 2154
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "workerd",
+   "version": "1.20261217.1",
+   "rank": 5,
+   "weeklyDownloads": 63799948,
+   "rounds": [
+    {
+     "ms": 4339,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "workerd",
+       "version": "1.20261217.1",
+       "verdict": "pinned",
+       "durationMs": 226
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 6,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 3624
+   },
+   "treeDiff": {
+    "count": 1,
+    "files": [
+     "differs: workerd/bin/workerd"
+    ]
+   }
+  },
+  {
+   "name": "msgpackr-extract",
+   "version": "3.0.7",
+   "rank": 6,
+   "weeklyDownloads": 43990758,
+   "rounds": [
+    {
+     "ms": 1543,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "msgpackr-extract",
+       "version": "3.0.7",
+       "verdict": "pinned",
+       "durationMs": 211
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 9,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 819
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "fsevents",
+   "version": "2.3.3",
+   "rank": 7,
+   "weeklyDownloads": 40268571,
+   "rounds": [],
+   "approvals": [],
+   "outcome": "not-lockable",
+   "detail": "npm error code EBADPLATFORM\nnpm error notsup Unsupported platform for fsevents@2.3.3: wanted {\"os\":\"darwin\"} (current: {\"os\":\"linux\"})\nnpm error notsup Valid os:  darwin\nnpm error notsup Actual os: linux\nnpm error A complete log of this run can be found in: <work>/cache/_logs/2026-12-22T08_39_06_060Z-debug-0.log\n"
+  },
+  {
+   "name": "@prisma/engines",
+   "version": "7.10.1",
+   "rank": 8,
+   "weeklyDownloads": 27254360,
+   "rounds": [
+    {
+     "ms": 4802,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "@prisma/engines",
+       "version": "7.10.1",
+       "verdict": "needs-approval",
+       "durationMs": 3320,
+       "deniedHosts": [
+        "binaries.prisma.sh"
+       ],
+       "approve": "guardpm approve @prisma/engines --net binaries.prisma.sh",
+       "output": [
+        "> postinstall: node scripts/postinstall.js"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 3920,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "@prisma/engines",
+       "version": "7.10.1",
+       "verdict": "ok",
+       "durationMs": 2457
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve @prisma/engines --net binaries.prisma.sh"
+   ],
+   "installed": 5,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 2662
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "ssh2",
+   "version": "2.0.0",
+   "rank": 9,
+   "weeklyDownloads": 24642516,
+   "rounds": [
+    {
+     "ms": 2611,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "cpu-features",
+       "version": "0.0.10",
+       "verdict": "needs-approval",
+       "durationMs": 130,
+       "approve": "guardpm approve cpu-features --build-tools",
+       "output": [
+        "> install: node buildcheck.js > buildcheck.gypi && node-gyp rebuild",
+        "<projects>/ssh2/node_modules/buildcheck/lib/index.js:115",
+        "  throw new Error('Unable to detect compiler type');",
+        "  ^",
+        "",
+        "Error: Unable to detect compiler type",
+        "    at BuildEnvironment.getKind (<projects>/ssh2/node_modules/buildcheck/lib/index.js:115:9)",
+        "    at BuildEnvironment.tryCompile (<projects>/ssh2/node_modules/buildcheck/lib/index.js:537:15)",
+        "    at BuildEnvironment.checkHeader (<projects>/ssh2/node_modules/buildcheck/lib/index.js:423:25)",
+        "    at Object.<anonymous> (<projects>/ssh2/node_modules/cpu-features/buildcheck.js:16:4)",
+        "    at Module._compile (node:internal/modules/cjs/loader:1968:14)",
+        "    at Object..js (node:internal/modules/cjs/loader:2108:10)",
+        "    at Module.load (node:internal/modules/cjs/loader:1690:32)",
+        "    at Module._load (node:internal/modules/cjs/loader:1480:12)",
+        "    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)",
+        "    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:173:5)",
+        "",
+        "Node.js v26.14.0"
+       ],
+       "optional": true
+      },
+      {
+       "name": "ssh2",
+       "version": "2.0.0",
+       "verdict": "pinned",
+       "durationMs": 124
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 8,
+   "withScripts": 2,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 16813
+   },
+   "treeDiff": {
+    "count": 168,
+    "files": [
+     "only with npm: cpu-features/.eslintrc.js",
+     "only with npm: cpu-features/.github/workflows/ci.yml",
+     "only with npm: cpu-features/.github/workflows/lint.yml",
+     "only with npm: cpu-features/LICENSE",
+     "only with npm: cpu-features/README.md",
+     "only with npm: cpu-features/binding.gyp",
+     "only with npm: cpu-features/build/Makefile",
+     "only with npm: cpu-features/build/Release/.deps/Release/cpu_features.a.d",
+     "only with npm: cpu-features/build/Release/.deps/Release/cpufeatures.node.d",
+     "only with npm: cpu-features/build/Release/.deps/Release/obj.target/cpu_features/deps/cpu_features/src/filesystem.o.d"
+    ]
+   }
+  },
+  {
+   "name": "cpu-features",
+   "version": "0.0.10",
+   "rank": 10,
+   "weeklyDownloads": 24339598,
+   "rounds": [
+    {
+     "ms": 1930,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "cpu-features",
+       "version": "0.0.10",
+       "verdict": "needs-approval",
+       "durationMs": 115,
+       "approve": "guardpm approve cpu-features --build-tools",
+       "output": [
+        "> install: node buildcheck.js > buildcheck.gypi && node-gyp rebuild",
+        "<projects>/cpu-features/node_modules/buildcheck/lib/index.js:115",
+        "  throw new Error('Unable to detect compiler type');",
+        "  ^",
+        "",
+        "Error: Unable to detect compiler type",
+        "    at BuildEnvironment.getKind (<projects>/cpu-features/node_modules/buildcheck/lib/index.js:115:9)",
+        "    at BuildEnvironment.tryCompile (<projects>/cpu-features/node_modules/buildcheck/lib/index.js:537:15)",
+        "    at BuildEnvironment.checkHeader (<projects>/cpu-features/node_modules/buildcheck/lib/index.js:423:25)",
+        "    at Object.<anonymous> (<projects>/cpu-features/node_modules/cpu-features/buildcheck.js:16:4)",
+        "    at Module._compile (node:internal/modules/cjs/loader:1968:14)",
+        "    at Object..js (node:internal/modules/cjs/loader:2108:10)",
+        "    at Module.load (node:internal/modules/cjs/loader:1690:32)",
+        "    at Module._load (node:internal/modules/cjs/loader:1480:12)",
+        "    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)",
+        "    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:173:5)",
+        "",
+        "Node.js v26.14.0"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 5624,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "cpu-features",
+       "version": "0.0.10",
+       "verdict": "ok",
+       "durationMs": 4193
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve cpu-features --build-tools"
+   ],
+   "installed": 3,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 15397
+   },
+   "treeDiff": {
+    "count": 18,
+    "files": [
+     "differs: cpu-features/build/Makefile",
+     "differs: cpu-features/build/Release/.deps/Release/obj.target/cpu_features/deps/cpu_features/src/filesystem.o.d",
+     "differs: cpu-features/build/Release/.deps/Release/obj.target/cpu_features/deps/cpu_features/src/impl_aarch64_linux_or_android.o.d",
+     "differs: cpu-features/build/Release/.deps/Release/obj.target/cpu_features/deps/cpu_features/src/impl_aarch64_macos_or_iphone.o.d",
+     "differs: cpu-features/build/Release/.deps/Release/obj.target/cpu_features/deps/cpu_features/src/impl_aarch64_windows.o.d",
+     "differs: cpu-features/build/Release/.deps/Release/obj.target/cpu_features/deps/cpu_features/src/impl_arm_linux_or_android.o.d",
+     "differs: cpu-features/build/Release/.deps/Release/obj.target/cpu_features/deps/cpu_features/src/impl_mips_linux_or_android.o.d",
+     "differs: cpu-features/build/Release/.deps/Release/obj.target/cpu_features/deps/cpu_features/src/impl_ppc_linux.o.d",
+     "differs: cpu-features/build/Release/.deps/Release/obj.target/cpu_features/deps/cpu_features/src/impl_x86_freebsd.o.d",
+     "differs: cpu-features/build/Release/.deps/Release/obj.target/cpu_features/deps/cpu_features/src/impl_x86_linux_or_android.o.d"
+    ]
+   }
+  },
+  {
+   "name": "core-js-pure",
+   "version": "3.52.0",
+   "rank": 11,
+   "weeklyDownloads": 24027409,
+   "rounds": [
+    {
+     "ms": 5925,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "core-js-pure",
+       "version": "3.52.0",
+       "verdict": "pinned",
+       "durationMs": 96
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 5043
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "@scarf/scarf",
+   "version": "1.4.0",
+   "rank": 12,
+   "weeklyDownloads": 23875487,
+   "rounds": [
+    {
+     "ms": 1567,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "@scarf/scarf",
+       "version": "1.4.0",
+       "verdict": "pinned",
+       "durationMs": 112
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 1418
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "es5-ext",
+   "version": "0.10.64",
+   "rank": 13,
+   "weeklyDownloads": 16772065,
+   "rounds": [
+    {
+     "ms": 2794,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "es5-ext",
+       "version": "0.10.64",
+       "verdict": "pinned",
+       "durationMs": 124
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 9,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 1815
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "nx",
+   "version": "24.1.1",
+   "rank": 14,
+   "weeklyDownloads": 16527062,
+   "rounds": [
+    {
+     "ms": 5868,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "nx",
+       "version": "24.1.1",
+       "verdict": "pinned",
+       "durationMs": 216
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 100,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 5776
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "puppeteer",
+   "version": "26.3.0",
+   "rank": 15,
+   "weeklyDownloads": 15946258,
+   "rounds": [
+    {
+     "ms": 3347,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "puppeteer",
+       "version": "26.3.0",
+       "verdict": "pinned",
+       "durationMs": 172
+      }
+     ],
+     "warnings": [
+      {
+       "package": "puppeteer@26.3.0",
+       "message": "passed, but couldn't write to ~/.cache: install scripts only get a read-only decoy home. If it downloads something there (a browser, say), that's missing: run the package's own download command yourself, such as `npx puppeteer browsers install`."
+      }
+     ]
+    }
+   ],
+   "approvals": [],
+   "installed": 27,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 93454
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "vue-demi",
+   "version": "0.14.10",
+   "rank": 16,
+   "weeklyDownloads": 14738080,
+   "rounds": [
+    {
+     "ms": 3709,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "vue-demi",
+       "version": "0.14.10",
+       "verdict": "pinned",
+       "durationMs": 175
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 24,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 1634
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "yarn",
+   "version": "1.22.22",
+   "rank": 17,
+   "weeklyDownloads": 14246859,
+   "rounds": [
+    {
+     "ms": 1729,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "yarn",
+       "version": "1.22.22",
+       "verdict": "pinned",
+       "durationMs": 119
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "fails: ERR_MODULE_NOT_FOUND",
+    "npm": "fails: ERR_MODULE_NOT_FOUND"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 1472
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "bufferutil",
+   "version": "4.2.0",
+   "rank": 18,
+   "weeklyDownloads": 12349021,
+   "rounds": [
+    {
+     "ms": 1404,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "bufferutil",
+       "version": "4.2.0",
+       "verdict": "pinned",
+       "durationMs": 182
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 597
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "canvas",
+   "version": "3.2.5",
+   "rank": 19,
+   "weeklyDownloads": 12163569,
+   "rounds": [
+    {
+     "ms": 2124,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "canvas",
+       "version": "3.2.5",
+       "verdict": "needs-approval",
+       "durationMs": 206,
+       "triedToExecute": [
+        "/usr/local/lib/node_modules/npm/node_modules/@npmcli/run-script/lib/node-gyp-bin/node-gyp"
+       ],
+       "deniedHosts": [
+        "github.com"
+       ],
+       "approve": "guardpm approve canvas --net github.com --build-tools",
+       "output": [
+        "> install: prebuild-install -r napi || node-gyp rebuild",
+        "prebuild-install warn install tunneling socket could not be established, statusCode=403",
+        "/bin/sh: 1: node-gyp: Permission denied"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 2453,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "canvas",
+       "version": "3.2.5",
+       "verdict": "blocked",
+       "durationMs": 1175,
+       "deniedHosts": [
+        "release-assets.githubusercontent.com"
+       ],
+       "approve": "guardpm approve canvas --net release-assets.githubusercontent.com",
+       "output": [
+        "gyp info spawn args '-I',",
+        "gyp info spawn args '/usr/local/include/node/common.gypi',",
+        "gyp info spawn args '-Dlibrary=shared_library',",
+        "gyp info spawn args '-Dvisibility=default',",
+        "gyp info spawn args '-Dnode_root_dir=/usr/local',",
+        "gyp info spawn args '-Dnode_gyp_dir=/usr/local/lib/node_modules/npm/node_modules/node-gyp',",
+        "gyp info spawn args '-Dnode_lib_file=/usr/local/$(Configuration)/node.lib',",
+        "gyp info spawn args '-Dmodule_root_dir=<projects>/canvas/node_modules/canvas',",
+        "gyp info spawn args '-Dnode_engine=v8',",
+        "gyp info spawn args '--depth=.',",
+        "gyp info spawn args '--no-parallel',",
+        "gyp info spawn args '--generator-output',",
+        "gyp info spawn args 'build',",
+        "gyp info spawn args '-Goutput_dir=.'",
+        "gyp info spawn args ]",
+        "/bin/sh: 1: pkg-config: not found",
+        "gyp: Call to 'pkg-config pixman-1 --libs' returned exit status 127 while in binding.gyp. while trying to load binding.gyp",
+        "gyp ERR! configure error",
+        "gyp ERR! stack Error: `gyp` failed with exit code: 1",
+        "gyp ERR! stack at ChildProcess.<anonymous> (/usr/local/lib/node_modules/npm/node_modules/node-gyp/lib/configure.js:317:18)",
+        "gyp ERR! stack at ChildProcess.emit (node:events:514:20)",
+        "gyp ERR! stack at ChildProcess._handle.onexit (node:internal/child_process:324:12)",
+        "gyp ERR! System Linux 6.18.58.1-microsoft-standard-WSL2",
+        "gyp ERR! command \"/usr/local/bin/node\" \"/usr/local/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js\" \"rebuild\"",
+        "gyp ERR! cwd <projects>/canvas/node_modules/canvas",
+        "gyp ERR! node -v v26.14.0",
+        "gyp ERR! node-gyp -v v12.4.0",
+        "gyp ERR! $npm_package_name canvas",
+        "gyp ERR! $npm_package_version 3.2.5",
+        "gyp ERR! not ok"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 3882,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "canvas",
+       "version": "3.2.5",
+       "verdict": "ok",
+       "durationMs": 2913
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve canvas --net github.com --build-tools",
+    "guardpm approve canvas --net release-assets.githubusercontent.com"
+   ],
+   "installed": 37,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "loads"
+   },
+   "plainNpm": {
+    "code": 1,
+    "ms": 13154,
+    "detail": "ules/canvas',\nnpm error gyp info spawn args '-Dnode_engine=v8',\nnpm error gyp info spawn args '--depth=.',\nnpm error gyp info spawn args '--no-parallel',\nnpm error gyp info spawn args '--generator-output',\nnpm error gyp info spawn args 'build',\nnpm error gyp info spawn args '-Goutput_dir=.'\nnpm error gyp info spawn args ]\nnpm error /bin/sh: 1: pkg-config: not found\nnpm error gyp: Call to 'pkg-config pixman-1 --libs' returned exit status 127 while in binding.gyp. while trying to load binding.gyp\nnpm error gyp ERR! configure error \nnpm error gyp ERR! stack Error: `gyp` failed with exit code: 1\nnpm error gyp ERR! stack at ChildProcess.<anonymous> (/usr/local/lib/node_modules/npm/node_modules/node-gyp/lib/configure.js:317:18)\nnpm error gyp ERR! stack at ChildProcess.emit (node:events:514:20)\nnpm error gyp ERR! stack at ChildProcess._handle.onexit (node:internal/child_process:324:12)\nnpm error gyp ERR! System Linux 6.18.58.1-microsoft-standard-WSL2\nnpm error gyp ERR! command \"/usr/local/bin/node\" \"/usr/local/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js\" \"rebuild\"\nnpm error gyp ERR! cwd <projects>/canvas/node_modules/canvas\nnpm error gyp ERR! node -v v26.14.0\nnpm error gyp ERR! node-gyp -v v12.4.0\nnpm error gyp ERR! $npm_package_name canvas\nnpm error gyp ERR! $npm_package_version 3.2.5\nnpm error gyp ERR! not ok\nnpm error A complete log of this run can be found in: <work>/cache-npm/_logs/2026-12-22T08_39_41_360Z-debug-0.log\n"
+   }
+  },
+  {
+   "name": "lefthook",
+   "version": "2.3.3",
+   "rank": 20,
+   "weeklyDownloads": 10847814,
+   "rounds": [
+    {
+     "ms": 6042,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "lefthook",
+       "version": "2.3.3",
+       "verdict": "pinned",
+       "durationMs": 74
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 12,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 2708
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "onnxruntime-node",
+   "version": "1.31.1",
+   "rank": 21,
+   "weeklyDownloads": 9673674,
+   "rounds": [
+    {
+     "ms": 34397,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "onnxruntime-node",
+       "version": "1.31.1",
+       "verdict": "needs-approval",
+       "durationMs": 139,
+       "deniedHosts": [
+        "api.nuget.org"
+       ],
+       "approve": "guardpm approve onnxruntime-node --net api.nuget.org",
+       "output": [
+        "> postinstall: node ./script/install",
+        "node:https:278",
+        "      const err = new ERR_PROXY_TUNNEL(message);",
+        "                  ^",
+        "",
+        "Error [ERR_PROXY_TUNNEL]: Failed to establish tunnel to api.nuget.org:443 via http://127.0.0.1:3128: HTTP/1.1 403 Forbidden",
+        "    at onProxyData (node:https:278:19)",
+        "    at Socket.read (node:https:231:11)",
+        "    at Socket.wrapper (node:events:639:12)",
+        "    at Socket.emit (node:events:514:20)",
+        "    at emitReadable_ (node:internal/streams/readable:903:12)",
+        "    at process.processTicksAndRejections (node:internal/process/task_queues:89:21) {",
+        "  code: 'ERR_PROXY_TUNNEL',",
+        "  statusCode: 403",
+        "}",
+        "",
+        "Node.js v26.14.0"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 41006,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "onnxruntime-node",
+       "version": "1.31.1",
+       "verdict": "ok",
+       "durationMs": 36463
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve onnxruntime-node --net api.nuget.org"
+   ],
+   "installed": 17,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 60786
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "utf-8-validate",
+   "version": "6.1.0",
+   "rank": 22,
+   "weeklyDownloads": 9497665,
+   "rounds": [
+    {
+     "ms": 1119,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "utf-8-validate",
+       "version": "6.1.0",
+       "verdict": "pinned",
+       "durationMs": 211
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 700
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "lmdb",
+   "version": "3.5.12",
+   "rank": 23,
+   "weeklyDownloads": 9238190,
+   "rounds": [
+    {
+     "ms": 4617,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "lmdb",
+       "version": "3.5.12",
+       "verdict": "pinned",
+       "durationMs": 157
+      },
+      {
+       "name": "msgpackr-extract",
+       "version": "3.0.7",
+       "verdict": "pinned",
+       "durationMs": 168,
+       "optional": true
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 22,
+   "withScripts": 2,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 3080
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "bcrypt",
+   "version": "6.0.0",
+   "rank": 24,
+   "weeklyDownloads": 8775704,
+   "rounds": [
+    {
+     "ms": 1048,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "bcrypt",
+       "version": "6.0.0",
+       "verdict": "pinned",
+       "durationMs": 145
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 3,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 492
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "electron-winstaller",
+   "version": "5.4.4",
+   "rank": 25,
+   "weeklyDownloads": 8612290,
+   "rounds": [
+    {
+     "ms": 3145,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "electron-winstaller",
+       "version": "5.4.4",
+       "verdict": "pinned",
+       "durationMs": 68
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 33,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 2217
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "cypress",
+   "version": "16.6.0",
+   "rank": 26,
+   "weeklyDownloads": 7825038,
+   "rounds": [
+    {
+     "ms": 3196,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "cypress",
+       "version": "16.6.0",
+       "verdict": "needs-approval",
+       "durationMs": 324,
+       "output": [
+        "> postinstall: node dist/index.js --exec install",
+        "ENOENT: no such file or directory, mkdir '/home/sandbox/.cache'"
+       ]
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 169,
+   "withScripts": 1,
+   "outcome": "blocked",
+   "load": {
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 95550
+   }
+  },
+  {
+   "name": "bun",
+   "version": "1.5.0",
+   "rank": 27,
+   "weeklyDownloads": 7301992,
+   "rounds": [
+    {
+     "ms": 3409,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "bun",
+       "version": "1.5.0",
+       "verdict": "needs-approval",
+       "durationMs": 597,
+       "deniedHosts": [
+        "registry.npmjs.org"
+       ],
+       "approve": "guardpm approve bun --net registry.npmjs.org",
+       "output": [
+        "> postinstall: node install.js",
+        "Failed to find package \"@oven/bun-linux-x64\". You may have used the \"--no-optional\" flag when running \"npm install\".",
+        "Error: Failed to install package \"bun\"",
+        "    at <projects>/bun/node_modules/bun/install.js:427:11",
+        "    at Generator.throw (<anonymous>)",
+        "    at rejected (<projects>/bun/node_modules/bun/install.js:36:27)",
+        "    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 60999,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "bun",
+       "version": "1.5.0",
+       "verdict": "blocked",
+       "durationMs": 58056,
+       "approve": "guardpm approve bun --exec-deps",
+       "output": [
+        "> postinstall: node install.js",
+        "Failed to find package \"@oven/bun-linux-x64\". You may have used the \"--no-optional\" flag when running \"npm install\".",
+        "Failed to install package \"@oven/bun-linux-x64\" using \"npm install\". Error: ENOENT: no such file or directory, rename '/tmp/bun-9wwLIE/node_modules/@oven/bun-linux-x64' -> 'node_modules/@oven/bun-linux-x64'",
+        "    at Object.renameSync (node:fs:1360:11)",
+        "    at rename (<projects>/bun/node_modules/bun/install.js:189:21)",
+        "    at installBun (<projects>/bun/node_modules/bun/install.js:479:23)",
+        "    at <projects>/bun/node_modules/bun/install.js:451:7",
+        "    at Generator.next (<anonymous>)",
+        "    at <projects>/bun/node_modules/bun/install.js:41:59",
+        "    at new Promise (<anonymous>)",
+        "    at __async (<projects>/bun/node_modules/bun/install.js:27:51)",
+        "    at requireBun (<projects>/bun/node_modules/bun/install.js:432:10)",
+        "    at <projects>/bun/node_modules/bun/install.js:423:22 {",
+        "  errno: -2,",
+        "  code: 'ENOENT',",
+        "  syscall: 'rename',",
+        "  path: '/tmp/bun-9wwLIE/node_modules/@oven/bun-linux-x64',",
+        "  dest: 'node_modules/@oven/bun-linux-x64'",
+        "}",
+        "Error: Failed to install package \"bun\"",
+        "    at <projects>/bun/node_modules/bun/install.js:427:11",
+        "    at Generator.throw (<anonymous>)",
+        "    at rejected (<projects>/bun/node_modules/bun/install.js:36:27)",
+        "    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 7715,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "bun",
+       "version": "1.5.0",
+       "verdict": "blocked",
+       "durationMs": 365,
+       "output": [
+        "> postinstall: node install.js",
+        "Error: Your package manager doesn't seem to support bun. To use bun, install using the following command: curl -fsSL https://bun.com/install | bash",
+        "    at optimizeBun (<projects>/bun/node_modules/bun/install.js:526:9)",
+        "    at <projects>/bun/node_modules/bun/install.js:534:3"
+       ]
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve bun --net registry.npmjs.org",
+    "guardpm approve bun --exec-deps"
+   ],
+   "installed": 13,
+   "withScripts": 1,
+   "outcome": "blocked",
+   "load": {
+    "npm": "fails: ERR_MODULE_NOT_FOUND"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 4789
+   }
+  },
+  {
+   "name": "node-pty",
+   "version": "1.1.0",
+   "rank": 28,
+   "weeklyDownloads": 7197121,
+   "rounds": [
+    {
+     "ms": 3285,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "node-pty",
+       "version": "1.1.0",
+       "verdict": "needs-approval",
+       "durationMs": 103,
+       "triedToExecute": [
+        "/usr/local/lib/node_modules/npm/node_modules/@npmcli/run-script/lib/node-gyp-bin/node-gyp"
+       ],
+       "approve": "guardpm approve node-pty --build-tools",
+       "output": [
+        "> install: node scripts/prebuild.js || node-gyp rebuild",
+        "> Checking prebuilds...",
+        "> Rebuilding because directory <projects>/node-pty/node_modules/node-pty/prebuilds/linux-x64 does not exist",
+        "/bin/sh: 1: node-gyp: Permission denied"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 4004,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "node-pty",
+       "version": "1.1.0",
+       "verdict": "ok",
+       "durationMs": 2007
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve node-pty --build-tools"
+   ],
+   "installed": 2,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 11480
+   },
+   "treeDiff": {
+    "count": 6,
+    "files": [
+     "differs: node-pty/build/Makefile",
+     "differs: node-pty/build/config.gypi",
+     "differs: node-pty/build/pty.target.mk",
+     "differs: node-pty/node-addon-api/node_addon_api.target.mk",
+     "differs: node-pty/node-addon-api/node_addon_api_except.target.mk",
+     "differs: node-pty/node-addon-api/node_addon_api_maybe.target.mk"
+    ]
+   }
+  },
+  {
+   "name": "re2",
+   "version": "1.27.2",
+   "rank": 29,
+   "weeklyDownloads": 6780401,
+   "rounds": [
+    {
+     "ms": 3606,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "re2",
+       "version": "1.27.2",
+       "verdict": "needs-approval",
+       "durationMs": 382,
+       "approve": "guardpm approve re2 --build-tools",
+       "output": [
+        "gyp ERR! find Python checking if \"python\" can be used",
+        "gyp ERR! find Python - executable path is \"\"",
+        "gyp ERR! find Python - \"\" could not be run",
+        "gyp ERR! find Python",
+        "gyp ERR! find Python **********************************************************",
+        "gyp ERR! find Python You need to install the latest version of Python.",
+        "gyp ERR! find Python Node-gyp should be able to find and use Python. If not,",
+        "gyp ERR! find Python you can try one of the following options:",
+        "gyp ERR! find Python - Use the switch --python=\"/path/to/pythonexecutable\"",
+        "gyp ERR! find Python (accepted by both node-gyp and npm)",
+        "gyp ERR! find Python - Set the environment variable PYTHON",
+        "gyp ERR! find Python For more information consult the documentation at:",
+        "gyp ERR! find Python https://github.com/nodejs/node-gyp#installation",
+        "gyp ERR! find Python **********************************************************",
+        "gyp ERR! find Python",
+        "gyp ERR! configure error",
+        "gyp ERR! stack Error: Could not find any Python installation to use",
+        "gyp ERR! stack at PythonFinder.fail (<projects>/re2/node_modules/node-gyp/lib/find-python.js:300:11)",
+        "gyp ERR! stack at PythonFinder.findPython (<projects>/re2/node_modules/node-gyp/lib/find-python.js:160:17)",
+        "gyp ERR! stack at process.processTicksAndRejections (node:internal/process/task_queues:104:5)",
+        "gyp ERR! stack at async configure (<projects>/re2/node_modules/node-gyp/lib/configure.js:27:18)",
+        "gyp ERR! stack at async run (<projects>/re2/node_modules/node-gyp/bin/node-gyp.js:81:18)",
+        "gyp ERR! System Linux 6.18.58.1-microsoft-standard-WSL2",
+        "gyp ERR! command \"/usr/local/bin/node\" \"<projects>/re2/node_modules/.bin/node-gyp\" \"-j\" \"max\" \"rebuild\"",
+        "gyp ERR! cwd <projects>/re2/node_modules/re2",
+        "gyp ERR! node -v v26.14.0",
+        "gyp ERR! node-gyp -v v13.2.0",
+        "gyp ERR! $npm_package_name re2",
+        "gyp ERR! $npm_package_version 1.27.2",
+        "gyp ERR! not ok"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 56122,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "re2",
+       "version": "1.27.2",
+       "verdict": "ok",
+       "durationMs": 53681
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve re2 --build-tools"
+   ],
+   "installed": 18,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 5845
+   },
+   "treeDiff": {
+    "count": 234,
+    "files": [
+     "differs: re2/build/Release/re2.node",
+     "only with guardpm: re2/build/Makefile",
+     "only with guardpm: re2/build/Release/.deps/Release/obj.target/re2.node.d",
+     "only with guardpm: re2/build/Release/.deps/Release/obj.target/re2/lib/accessors.o.d",
+     "only with guardpm: re2/build/Release/.deps/Release/obj.target/re2/lib/addon.o.d",
+     "only with guardpm: re2/build/Release/.deps/Release/obj.target/re2/lib/exec.o.d",
+     "only with guardpm: re2/build/Release/.deps/Release/obj.target/re2/lib/match.o.d",
+     "only with guardpm: re2/build/Release/.deps/Release/obj.target/re2/lib/new.o.d",
+     "only with guardpm: re2/build/Release/.deps/Release/obj.target/re2/lib/pattern.o.d",
+     "only with guardpm: re2/build/Release/.deps/Release/obj.target/re2/lib/replace.o.d"
+    ]
+   }
+  },
+  {
+   "name": "@apollo/protobufjs",
+   "version": "1.2.8",
+   "rank": 30,
+   "weeklyDownloads": 6419968,
+   "rounds": [
+    {
+     "ms": 4882,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "@apollo/protobufjs",
+       "version": "1.2.8",
+       "verdict": "pinned",
+       "durationMs": 167
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 13,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 1598
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "dtrace-provider",
+   "version": "0.8.8",
+   "rank": 31,
+   "weeklyDownloads": 6203281,
+   "rounds": [
+    {
+     "ms": 1267,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "dtrace-provider",
+       "version": "0.8.8",
+       "verdict": "pinned",
+       "durationMs": 81
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 7151
+   },
+   "treeDiff": {
+    "count": 6,
+    "files": [
+     "only with npm: dtrace-provider/build/DTraceProviderStub.target.mk",
+     "only with npm: dtrace-provider/build/Makefile",
+     "only with npm: dtrace-provider/build/Release/.deps/Release/obj.target/DTraceProviderStub.stamp.d",
+     "only with npm: dtrace-provider/build/Release/obj.target/DTraceProviderStub.stamp",
+     "only with npm: dtrace-provider/build/binding.Makefile",
+     "only with npm: dtrace-provider/build/config.gypi"
+    ]
+   }
+  },
+  {
+   "name": "ffmpeg-static",
+   "version": "5.3.0",
+   "rank": 32,
+   "weeklyDownloads": 4536728,
+   "rounds": [
+    {
+     "ms": 5590,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "ffmpeg-static",
+       "version": "5.3.0",
+       "verdict": "needs-approval",
+       "durationMs": 1106,
+       "deniedHosts": [
+        "github.com"
+       ],
+       "approve": "guardpm approve ffmpeg-static --net github.com",
+       "output": [
+        "> install: node install.js",
+        "Error: Failed to download ffmpeg b6.1.1.",
+        "    at <projects>/ffmpeg-static/node_modules/ffmpeg-static/install.js:111:20",
+        "    at <projects>/ffmpeg-static/node_modules/@derhuerst/http-basic/lib/index.js:123:20",
+        "    at <projects>/ffmpeg-static/node_modules/@derhuerst/http-basic/lib/index.js:179:24",
+        "    at <projects>/ffmpeg-static/node_modules/@derhuerst/http-basic/lib/index.js:278:28",
+        "    at <projects>/ffmpeg-static/node_modules/@derhuerst/http-basic/lib/index.js:308:17",
+        "    at ClientRequest.<anonymous> (<projects>/ffmpeg-static/node_modules/@derhuerst/http-basic/lib/index.js:343:13)",
+        "    at ClientRequest.wrapper (node:events:639:12)",
+        "    at ClientRequest.emit (node:events:514:20)",
+        "    at HTTPParser.parserOnIncomingClient (node:internal/http/client:1002:27)",
+        "    at HTTPParser.parserOnHeadersComplete (node:internal/http/common:125:17) {",
+        "  url: 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-x64.gz',",
+        "  statusCode: 403",
+        "}"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 2358,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "ffmpeg-static",
+       "version": "5.3.0",
+       "verdict": "blocked",
+       "durationMs": 1433,
+       "deniedHosts": [
+        "release-assets.githubusercontent.com"
+       ],
+       "approve": "guardpm approve ffmpeg-static --net release-assets.githubusercontent.com",
+       "output": [
+        "> install: node install.js",
+        "Error: Failed to download ffmpeg b6.1.1.",
+        "    at <projects>/ffmpeg-static/node_modules/ffmpeg-static/install.js:111:20",
+        "    at <projects>/ffmpeg-static/node_modules/@derhuerst/http-basic/lib/index.js:123:20",
+        "    at <projects>/ffmpeg-static/node_modules/@derhuerst/http-basic/lib/index.js:179:24",
+        "    at <projects>/ffmpeg-static/node_modules/@derhuerst/http-basic/lib/index.js:278:28",
+        "    at <projects>/ffmpeg-static/node_modules/@derhuerst/http-basic/lib/index.js:308:17",
+        "    at ClientRequest.<anonymous> (<projects>/ffmpeg-static/node_modules/@derhuerst/http-basic/lib/index.js:343:13)",
+        "    at ClientRequest.wrapper (node:events:639:12)",
+        "    at ClientRequest.emit (node:events:514:20)",
+        "    at HTTPParser.parserOnIncomingClient (node:internal/http/client:1002:27)",
+        "    at HTTPParser.parserOnHeadersComplete (node:internal/http/common:125:17) {",
+        "  url: 'https://release-assets.githubusercontent.com/github-production-release-asset/29458513/65a157f6-fbf3-4d37-bce5-cad5966097ae?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-22T09%3A27%3A21Z&rscd=attachment%3B+filename%3Dffmpeg-linux-x64.gz&rsct=application%2Foctet-stream&skoid=96c2d410-5711-43a1-…",
+        "  statusCode: 403",
+        "}"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 58511,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "ffmpeg-static",
+       "version": "5.3.0",
+       "verdict": "ok",
+       "durationMs": 57700
+      }
+     ],
+     "warnings": [
+      {
+       "package": "ffmpeg-static@5.3.0",
+       "message": "passed, but couldn't write to ~/.cache: install scripts only get a read-only decoy home. If it downloads something there (a browser, say), that's missing: run the package's own download command yourself, such as `npx puppeteer browsers install`."
+      }
+     ]
+    }
+   ],
+   "approvals": [
+    "guardpm approve ffmpeg-static --net github.com",
+    "guardpm approve ffmpeg-static --net release-assets.githubusercontent.com"
+   ],
+   "installed": 20,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 17586
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "@bufbuild/buf",
+   "version": "1.76.0",
+   "rank": 33,
+   "weeklyDownloads": 4491726,
+   "rounds": [
+    {
+     "ms": 6693,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "@bufbuild/buf",
+       "version": "1.76.0",
+       "verdict": "needs-approval",
+       "durationMs": 69,
+       "triedToExecute": [
+        "<projects>/@bufbuild__buf/node_modules/@bufbuild/buf-linux-x64/bin/buf"
+       ],
+       "approve": "guardpm approve @bufbuild/buf --exec-deps",
+       "output": [
+        "> postinstall: node ./install.js",
+        "node:internal/child_process:1176",
+        "    result.error = new ErrnoException(result.error, 'spawnSync ' + options.file);",
+        "                   ^",
+        "",
+        "<ref *1> Error: spawnSync <projects>/@bufbuild__buf/node_modules/@bufbuild/buf-linux-x64/bin/buf EACCES",
+        "    at Object.spawnSync (node:internal/child_process:1176:20)",
+        "    at spawnSync (node:child_process:985:24)",
+        "    at Object.execFileSync (node:child_process:1028:15)",
+        "    at validateBinaryVersion (<projects>/@bufbuild__buf/node_modules/@bufbuild/buf/install.js:71:32)",
+        "    at checkAllBinaries (<projects>/@bufbuild__buf/node_modules/@bufbuild/buf/install.js:118:7) {",
+        "  errno: -13,",
+        "  code: 'EACCES',",
+        "  syscall: 'spawnSync <projects>/@bufbuild__buf/node_modules/@bufbuild/buf-linux-x64/bin/buf',",
+        "  path: '<projects>/@bufbuild__buf/node_modules/@bufbuild/buf-linux-x64/bin/buf',",
+        "  spawnargs: [ '--version' ],",
+        "  error: [Circular *1],",
+        "  status: null,",
+        "  signal: null,",
+        "  output: null,",
+        "  pid: 0,",
+        "  stdout: undefined,",
+        "  stderr: undefined",
+        "}",
+        "",
+        "Node.js v26.14.0"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 1453,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "@bufbuild/buf",
+       "version": "1.76.0",
+       "verdict": "ok",
+       "durationMs": 74
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve @bufbuild/buf --exec-deps"
+   ],
+   "installed": 8,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 4522
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "tree-sitter",
+   "version": "0.25.1",
+   "rank": 34,
+   "weeklyDownloads": 4148685,
+   "rounds": [
+    {
+     "ms": 1204,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "tree-sitter",
+       "version": "0.25.1",
+       "verdict": "pinned",
+       "durationMs": 121
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 3,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 1328
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "keytar",
+   "version": "7.9.0",
+   "rank": 35,
+   "weeklyDownloads": 4009483,
+   "rounds": [
+    {
+     "ms": 993,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "keytar",
+       "version": "7.9.0",
+       "verdict": "needs-approval",
+       "durationMs": 218,
+       "triedToExecute": [
+        "/usr/local/lib/node_modules/npm/node_modules/@npmcli/run-script/lib/node-gyp-bin/node-gyp"
+       ],
+       "deniedHosts": [
+        "github.com"
+       ],
+       "approve": "guardpm approve keytar --net github.com --build-tools",
+       "output": [
+        "> install: prebuild-install || npm run build",
+        "prebuild-install warn install tunneling socket could not be established, statusCode=403",
+        "npm warn Unknown env config \"nodedir\". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.",
+        "",
+        "> keytar@7.9.0 build",
+        "> node-gyp rebuild",
+        "",
+        "sh: 1: node-gyp: Permission denied"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 1624,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "keytar",
+       "version": "7.9.0",
+       "verdict": "blocked",
+       "durationMs": 809,
+       "deniedHosts": [
+        "release-assets.githubusercontent.com"
+       ],
+       "approve": "guardpm approve keytar --net release-assets.githubusercontent.com",
+       "output": [
+        "gyp info spawn args '-I',",
+        "gyp info spawn args '/usr/local/include/node/common.gypi',",
+        "gyp info spawn args '-Dlibrary=shared_library',",
+        "gyp info spawn args '-Dvisibility=default',",
+        "gyp info spawn args '-Dnode_root_dir=/usr/local',",
+        "gyp info spawn args '-Dnode_gyp_dir=/usr/local/lib/node_modules/npm/node_modules/node-gyp',",
+        "gyp info spawn args '-Dnode_lib_file=/usr/local/$(Configuration)/node.lib',",
+        "gyp info spawn args '-Dmodule_root_dir=<projects>/keytar/node_modules/keytar',",
+        "gyp info spawn args '-Dnode_engine=v8',",
+        "gyp info spawn args '--depth=.',",
+        "gyp info spawn args '--no-parallel',",
+        "gyp info spawn args '--generator-output',",
+        "gyp info spawn args 'build',",
+        "gyp info spawn args '-Goutput_dir=.'",
+        "gyp info spawn args ]",
+        "/bin/sh: 1: pkg-config: not found",
+        "gyp: Call to 'pkg-config --cflags libsecret-1' returned exit status 127 while in binding.gyp. while trying to load binding.gyp",
+        "gyp ERR! configure error",
+        "gyp ERR! stack Error: `gyp` failed with exit code: 1",
+        "gyp ERR! stack at ChildProcess.<anonymous> (/usr/local/lib/node_modules/npm/node_modules/node-gyp/lib/configure.js:317:18)",
+        "gyp ERR! stack at ChildProcess.emit (node:events:514:20)",
+        "gyp ERR! stack at ChildProcess._handle.onexit (node:internal/child_process:324:12)",
+        "gyp ERR! System Linux 6.18.58.1-microsoft-standard-WSL2",
+        "gyp ERR! command \"/usr/local/bin/node\" \"/usr/local/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js\" \"rebuild\"",
+        "gyp ERR! cwd <projects>/keytar/node_modules/keytar",
+        "gyp ERR! node -v v26.14.0",
+        "gyp ERR! node-gyp -v v12.4.0",
+        "gyp ERR! $npm_package_name keytar",
+        "gyp ERR! $npm_package_version 7.9.0",
+        "gyp ERR! not ok"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 1691,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "keytar",
+       "version": "7.9.0",
+       "verdict": "ok",
+       "durationMs": 890
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve keytar --net github.com --build-tools",
+    "guardpm approve keytar --net release-assets.githubusercontent.com"
+   ],
+   "installed": 37,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "fails: ERR_DLOPEN_FAILED",
+    "npm": "fails: ERR_DLOPEN_FAILED"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 523
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "argon2",
+   "version": "0.45.3",
+   "rank": 36,
+   "weeklyDownloads": 3767149,
+   "rounds": [
+    {
+     "ms": 2570,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "argon2",
+       "version": "0.45.3",
+       "verdict": "pinned",
+       "durationMs": 183
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 12,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 1542
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "mongodb-memory-server",
+   "version": "12.1.0",
+   "rank": 37,
+   "weeklyDownloads": 3241442,
+   "rounds": [
+    {
+     "ms": 4405,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "mongodb-memory-server",
+       "version": "12.1.0",
+       "verdict": "needs-approval",
+       "durationMs": 139,
+       "deniedHosts": [
+        "fastdl.mongodb.org"
+       ],
+       "approve": "guardpm approve mongodb-memory-server --net fastdl.mongodb.org",
+       "output": [
+        "> postinstall: node ./postinstall.js",
+        "Mongodb-Memory-Server* checking MongoDB binaries",
+        "Mongodb-Memory-Server* failed to find an binary:",
+        " Download failed for url \"https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2404-8.3.16.tgz\", Details:",
+        "Status Code is 403 (MongoDB's 404)",
+        "This means that the requested version-platform combination doesn't exist",
+        "Try to use different version 'new MongoMemoryServer({ binary: { version: 'X.Y.Z' } })'",
+        "List of available versions can be found here: https://www.mongodb.com/download-center/community/releases/archive"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 33097,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "mongodb-memory-server",
+       "version": "12.1.0",
+       "verdict": "ok",
+       "durationMs": 31810
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve mongodb-memory-server --net fastdl.mongodb.org"
+   ],
+   "installed": 50,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 11927
+   },
+   "treeDiff": {
+    "count": 4,
+    "files": [
+     "only with guardpm: mongodb-memory-server/mongodb-binaries/mongod-x64-ubuntu-8.3.16",
+     "only with guardpm: mongodb-memory-server/mongodb-binaries/mongod-x64-ubuntu-8.3.16.md5",
+     "only with npm: .cache/mongodb-memory-server/mongod-x64-ubuntu-8.3.16",
+     "only with npm: .cache/mongodb-memory-server/mongod-x64-ubuntu-8.3.16.md5"
+    ]
+   }
+  },
+  {
+   "name": "secp256k1",
+   "version": "5.0.2",
+   "rank": 38,
+   "weeklyDownloads": 3080444,
+   "rounds": [
+    {
+     "ms": 2008,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "secp256k1",
+       "version": "5.0.2",
+       "verdict": "pinned",
+       "durationMs": 121
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 11,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 1240
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "geckodriver",
+   "version": "8.0.0",
+   "rank": 39,
+   "weeklyDownloads": 2896830,
+   "rounds": [
+    {
+     "ms": 2525,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "geckodriver",
+       "version": "8.0.0",
+       "verdict": "pinned",
+       "durationMs": 214
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 13,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 1731
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "sqlite3",
+   "version": "6.0.1",
+   "rank": 40,
+   "weeklyDownloads": 2812172,
+   "rounds": [
+    {
+     "ms": 2375,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "sqlite3",
+       "version": "6.0.1",
+       "verdict": "needs-approval",
+       "durationMs": 206,
+       "deniedHosts": [
+        "github.com"
+       ],
+       "approve": "guardpm approve sqlite3 --net github.com",
+       "output": [
+        "gyp ERR! find Python checking if \"python\" can be used",
+        "gyp ERR! find Python - executable path is \"\"",
+        "gyp ERR! find Python - \"\" could not be run",
+        "gyp ERR! find Python",
+        "gyp ERR! find Python **********************************************************",
+        "gyp ERR! find Python You need to install the latest version of Python.",
+        "gyp ERR! find Python Node-gyp should be able to find and use Python. If not,",
+        "gyp ERR! find Python you can try one of the following options:",
+        "gyp ERR! find Python - Use the switch --python=\"/path/to/pythonexecutable\"",
+        "gyp ERR! find Python (accepted by both node-gyp and npm)",
+        "gyp ERR! find Python - Set the environment variable PYTHON",
+        "gyp ERR! find Python For more information consult the documentation at:",
+        "gyp ERR! find Python https://github.com/nodejs/node-gyp#installation",
+        "gyp ERR! find Python **********************************************************",
+        "gyp ERR! find Python",
+        "gyp ERR! configure error",
+        "gyp ERR! stack Error: Could not find any Python installation to use",
+        "gyp ERR! stack at PythonFinder.fail (<projects>/sqlite3/node_modules/node-gyp/lib/find-python.js:300:11)",
+        "gyp ERR! stack at PythonFinder.findPython (<projects>/sqlite3/node_modules/node-gyp/lib/find-python.js:160:17)",
+        "gyp ERR! stack at process.processTicksAndRejections (node:internal/process/task_queues:104:5)",
+        "gyp ERR! stack at async configure (<projects>/sqlite3/node_modules/node-gyp/lib/configure.js:27:18)",
+        "gyp ERR! stack at async run (<projects>/sqlite3/node_modules/node-gyp/bin/node-gyp.js:81:18)",
+        "gyp ERR! System Linux 6.18.58.1-microsoft-standard-WSL2",
+        "gyp ERR! command \"/usr/local/bin/node\" \"<projects>/sqlite3/node_modules/.bin/node-gyp\" \"rebuild\"",
+        "gyp ERR! cwd <projects>/sqlite3/node_modules/sqlite3",
+        "gyp ERR! node -v v26.14.0",
+        "gyp ERR! node-gyp -v v12.4.0",
+        "gyp ERR! $npm_package_name sqlite3",
+        "gyp ERR! $npm_package_version 6.0.1",
+        "gyp ERR! not ok"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 1774,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "sqlite3",
+       "version": "6.0.1",
+       "verdict": "blocked",
+       "durationMs": 462,
+       "deniedHosts": [
+        "release-assets.githubusercontent.com"
+       ],
+       "approve": "guardpm approve sqlite3 --net release-assets.githubusercontent.com",
+       "output": [
+        "gyp ERR! find Python checking if \"python\" can be used",
+        "gyp ERR! find Python - executable path is \"\"",
+        "gyp ERR! find Python - \"\" could not be run",
+        "gyp ERR! find Python",
+        "gyp ERR! find Python **********************************************************",
+        "gyp ERR! find Python You need to install the latest version of Python.",
+        "gyp ERR! find Python Node-gyp should be able to find and use Python. If not,",
+        "gyp ERR! find Python you can try one of the following options:",
+        "gyp ERR! find Python - Use the switch --python=\"/path/to/pythonexecutable\"",
+        "gyp ERR! find Python (accepted by both node-gyp and npm)",
+        "gyp ERR! find Python - Set the environment variable PYTHON",
+        "gyp ERR! find Python For more information consult the documentation at:",
+        "gyp ERR! find Python https://github.com/nodejs/node-gyp#installation",
+        "gyp ERR! find Python **********************************************************",
+        "gyp ERR! find Python",
+        "gyp ERR! configure error",
+        "gyp ERR! stack Error: Could not find any Python installation to use",
+        "gyp ERR! stack at PythonFinder.fail (<projects>/sqlite3/node_modules/node-gyp/lib/find-python.js:300:11)",
+        "gyp ERR! stack at PythonFinder.findPython (<projects>/sqlite3/node_modules/node-gyp/lib/find-python.js:160:17)",
+        "gyp ERR! stack at process.processTicksAndRejections (node:internal/process/task_queues:104:5)",
+        "gyp ERR! stack at async configure (<projects>/sqlite3/node_modules/node-gyp/lib/configure.js:27:18)",
+        "gyp ERR! stack at async run (<projects>/sqlite3/node_modules/node-gyp/bin/node-gyp.js:81:18)",
+        "gyp ERR! System Linux 6.18.58.1-microsoft-standard-WSL2",
+        "gyp ERR! command \"/usr/local/bin/node\" \"<projects>/sqlite3/node_modules/.bin/node-gyp\" \"rebuild\"",
+        "gyp ERR! cwd <projects>/sqlite3/node_modules/sqlite3",
+        "gyp ERR! node -v v26.14.0",
+        "gyp ERR! node-gyp -v v12.4.0",
+        "gyp ERR! $npm_package_name sqlite3",
+        "gyp ERR! $npm_package_version 6.0.1",
+        "gyp ERR! not ok"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 6856,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "sqlite3",
+       "version": "6.0.1",
+       "verdict": "ok",
+       "durationMs": 5515
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve sqlite3 --net github.com",
+    "guardpm approve sqlite3 --net release-assets.githubusercontent.com"
+   ],
+   "installed": 58,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 88142
+   },
+   "treeDiff": {
+    "count": 94,
+    "files": [
+     "differs: sqlite3/build/Release/node_sqlite3.node",
+     "only with npm: node-gyp/gyp/pylib/gyp/__pycache__/__init__.cpython-312.pyc",
+     "only with npm: node-gyp/gyp/pylib/gyp/__pycache__/common.cpython-312.pyc",
+     "only with npm: node-gyp/gyp/pylib/gyp/__pycache__/input.cpython-312.pyc",
+     "only with npm: node-gyp/gyp/pylib/gyp/__pycache__/simple_copy.cpython-312.pyc",
+     "only with npm: node-gyp/gyp/pylib/gyp/__pycache__/xcode_emulation.cpython-312.pyc",
+     "only with npm: node-gyp/gyp/pylib/gyp/generator/__pycache__/__init__.cpython-312.pyc",
+     "only with npm: node-gyp/gyp/pylib/gyp/generator/__pycache__/make.cpython-312.pyc",
+     "only with npm: node-gyp/gyp/pylib/packaging/__pycache__/__init__.cpython-312.pyc",
+     "only with npm: node-gyp/gyp/pylib/packaging/__pycache__/_structures.cpython-312.pyc"
+    ]
+   }
+  },
+  {
+   "name": "oracledb",
+   "version": "26.1.0",
+   "rank": 41,
+   "weeklyDownloads": 2255698,
+   "rounds": [
+    {
+     "ms": 1231,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "oracledb",
+       "version": "26.1.0",
+       "verdict": "pinned",
+       "durationMs": 77
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 783
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "@openapitools/openapi-generator-cli",
+   "version": "2.44.1",
+   "rank": 42,
+   "weeklyDownloads": 2250477,
+   "rounds": [
+    {
+     "ms": 3927,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "@openapitools/openapi-generator-cli",
+       "version": "2.44.1",
+       "verdict": "needs-approval",
+       "durationMs": 113,
+       "deniedHosts": [
+        "opencollective.com"
+       ],
+       "approve": "guardpm approve @openapitools/openapi-generator-cli --net opencollective.com",
+       "output": [
+        "> postinstall: opencollective || exit 0",
+        "                     Thanks for installing openapi_generator",
+        "                 Please consider donating to our open collective",
+        "                        to help us maintain this package.",
+        "",
+        "",
+        "  Please sponsor OpenAPI Generator. https://opencollective.com/openapi_generator/donate"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 3421,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "@openapitools/openapi-generator-cli",
+       "version": "2.44.1",
+       "verdict": "ok",
+       "durationMs": 268
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve @openapitools/openapi-generator-cli --net opencollective.com"
+   ],
+   "installed": 150,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "fails: ERR_MODULE_NOT_FOUND",
+    "npm": "fails: ERR_MODULE_NOT_FOUND"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 3767
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "@tree-sitter-grammars/tree-sitter-yaml",
+   "version": "0.7.1",
+   "rank": 43,
+   "weeklyDownloads": 2080327,
+   "rounds": [
+    {
+     "ms": 1060,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "@tree-sitter-grammars/tree-sitter-yaml",
+       "version": "0.7.1",
+       "verdict": "pinned",
+       "durationMs": 111
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 3,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 1123
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "tree-sitter-json",
+   "version": "0.24.8",
+   "rank": 44,
+   "weeklyDownloads": 1919262,
+   "rounds": [
+    {
+     "ms": 1063,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "tree-sitter-json",
+       "version": "0.24.8",
+       "verdict": "pinned",
+       "durationMs": 129
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 3,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 729
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "kerberos",
+   "version": "8.0.0",
+   "rank": 45,
+   "weeklyDownloads": 1807679,
+   "rounds": [
+    {
+     "ms": 1171,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "kerberos",
+       "version": "8.0.0",
+       "verdict": "needs-approval",
+       "durationMs": 118,
+       "triedToExecute": [
+        "/usr/local/lib/node_modules/npm/node_modules/@npmcli/run-script/lib/node-gyp-bin/node-gyp"
+       ],
+       "deniedHosts": [
+        "github.com"
+       ],
+       "approve": "guardpm approve kerberos --net github.com --build-tools",
+       "output": [
+        "> install: prebuild-install --runtime napi || node-gyp rebuild",
+        "prebuild-install warn install tunneling socket could not be established, statusCode=403",
+        "/bin/sh: 1: node-gyp: Permission denied"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 1940,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "kerberos",
+       "version": "8.0.0",
+       "verdict": "blocked",
+       "durationMs": 1042,
+       "deniedHosts": [
+        "release-assets.githubusercontent.com"
+       ],
+       "approve": "guardpm approve kerberos --net release-assets.githubusercontent.com",
+       "output": [
+        "gyp info spawn args '--depth=.',",
+        "gyp info spawn args '--no-parallel',",
+        "gyp info spawn args '--generator-output',",
+        "gyp info spawn args 'build',",
+        "gyp info spawn args '-Goutput_dir=.'",
+        "gyp info spawn args ]",
+        "gyp info spawn make",
+        "gyp info spawn args [ 'BUILDTYPE=Release', '-C', 'build' ]",
+        "make: Entering directory '<projects>/kerberos/node_modules/kerberos/build'",
+        "  CXX(target) Release/obj.target/kerberos/src/kerberos.o",
+        "In file included from ../src/kerberos_common.h:5,",
+        "                 from ../src/kerberos.h:8,",
+        "                 from ../src/kerberos.cc:1:",
+        "../src/unix/kerberos_gss.h:21:14: fatal error: gssapi/gssapi.h: No such file or directory",
+        "   21 |     #include <gssapi/gssapi.h>",
+        "      |              ^~~~~~~~~~~~~~~~~",
+        "compilation terminated.",
+        "make: *** [kerberos.target.mk:117: Release/obj.target/kerberos/src/kerberos.o] Error 1",
+        "make: Leaving directory '<projects>/kerberos/node_modules/kerberos/build'",
+        "gyp ERR! build error",
+        "gyp ERR! stack Error: `make` failed with exit code: 2",
+        "gyp ERR! stack at ChildProcess.<anonymous> (/usr/local/lib/node_modules/npm/node_modules/node-gyp/lib/build.js:219:23)",
+        "gyp ERR! System Linux 6.18.58.1-microsoft-standard-WSL2",
+        "gyp ERR! command \"/usr/local/bin/node\" \"/usr/local/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js\" \"rebuild\"",
+        "gyp ERR! cwd <projects>/kerberos/node_modules/kerberos",
+        "gyp ERR! node -v v26.14.0",
+        "gyp ERR! node-gyp -v v12.4.0",
+        "gyp ERR! $npm_package_name kerberos",
+        "gyp ERR! $npm_package_version 8.0.0",
+        "gyp ERR! not ok"
+       ]
+      }
+     ],
+     "warnings": []
+    },
+    {
+     "ms": 1347,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "kerberos",
+       "version": "8.0.0",
+       "verdict": "ok",
+       "durationMs": 447
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [
+    "guardpm approve kerberos --net github.com --build-tools",
+    "guardpm approve kerberos --net release-assets.githubusercontent.com"
+   ],
+   "installed": 37,
+   "withScripts": 1,
+   "outcome": "passed-after-approval",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 1120
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "isolated-vm",
+   "version": "7.0.3",
+   "rank": 46,
+   "weeklyDownloads": 1726405,
+   "rounds": [
+    {
+     "ms": 1845,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "isolated-vm",
+       "version": "7.0.3",
+       "verdict": "pinned",
+       "durationMs": 123
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 2053
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "@playwright/browser-chromium",
+   "version": "1.66.1",
+   "rank": 47,
+   "weeklyDownloads": 1673248,
+   "rounds": [
+    {
+     "ms": 1963,
+     "exitCode": 1,
+     "packages": [
+      {
+       "name": "@playwright/browser-chromium",
+       "version": "1.66.1",
+       "verdict": "needs-approval",
+       "durationMs": 288,
+       "output": [
+        "> install: node install.js",
+        "node:internal/fs/promises:1719",
+        "  return await PromisePrototypeThen(",
+        "         ^",
+        "",
+        "Error: ENOENT: no such file or directory, mkdir '/home/sandbox/.cache'",
+        "    at async Object.mkdir (node:internal/fs/promises:1719:10)",
+        "    at async Registry.install (<projects>/@playwright__browser-chromium/node_modules/playwright-core/lib/coreBundle.js:35765:9)",
+        "    at async installBrowsersForNpmInstall (<projects>/@playwright__browser-chromium/node_modules/playwright-core/lib/coreBundle.js:34975:3) {",
+        "  errno: -2,",
+        "  code: 'ENOENT',",
+        "  syscall: 'mkdir',",
+        "  path: '/home/sandbox/.cache'",
+        "}",
+        "",
+        "Node.js v26.14.0"
+       ]
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 2,
+   "withScripts": 1,
+   "outcome": "blocked",
+   "load": {
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 71960
+   }
+  },
+  {
+   "name": "zeromq",
+   "version": "6.8.0",
+   "rank": 48,
+   "weeklyDownloads": 1661247,
+   "rounds": [
+    {
+     "ms": 2082,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "zeromq",
+       "version": "6.8.0",
+       "verdict": "pinned",
+       "durationMs": 69
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 3,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 2105
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "@newrelic/native-metrics",
+   "version": "13.1.0",
+   "rank": 49,
+   "weeklyDownloads": 1541851,
+   "rounds": [
+    {
+     "ms": 1817,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "@newrelic/native-metrics",
+       "version": "13.1.0",
+       "verdict": "pinned",
+       "durationMs": 112
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 27,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "loads",
+    "npm": "loads"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 1077
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  },
+  {
+   "name": "postinstall-postinstall",
+   "version": "2.1.0",
+   "rank": 50,
+   "weeklyDownloads": 1364415,
+   "rounds": [
+    {
+     "ms": 857,
+     "exitCode": 0,
+     "packages": [
+      {
+       "name": "postinstall-postinstall",
+       "version": "2.1.0",
+       "verdict": "pinned",
+       "durationMs": 68
+      }
+     ],
+     "warnings": []
+    }
+   ],
+   "approvals": [],
+   "installed": 1,
+   "withScripts": 1,
+   "outcome": "passed",
+   "load": {
+    "guardpm": "fails: ERR_MODULE_NOT_FOUND",
+    "npm": "fails: ERR_MODULE_NOT_FOUND"
+   },
+   "plainNpm": {
+    "code": 0,
+    "ms": 627
+   },
+   "treeDiff": {
+    "count": 0,
+    "files": []
+   }
+  }
+ ]
+}

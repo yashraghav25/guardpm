@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yashraghav25/guardpm/internal/allow"
+	"github.com/yashraghav25/guardpm/internal/runplan"
 )
 
 func TestTriedToExecute(t *testing.T) {
@@ -91,6 +92,57 @@ func TestExecUsage(t *testing.T) {
 	} {
 		if code, _, stderr := run(append([]string{"__exec"}, args...)...); code != ExitEnvUsage || !strings.Contains(stderr, "guardpm __exec") {
 			t.Errorf("%q: exit %d, stderr %q", args, code, stderr)
+		}
+	}
+}
+
+func TestMayNeed(t *testing.T) {
+	project := t.TempDir()
+	write := func(rel, content string) string {
+		p := filepath.Join(project, "node_modules", rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Dir(p)
+	}
+	const elf = "\x7fELF rest"
+	plain := write("plain/index.js", "")
+	gyp := write("gyp/binding.gyp", "{}")
+	program := filepath.Dir(write("platform/bin/tool", elf))
+	addon := write("addon/addon.node", elf)
+	library := write("library/libx.so.1", elf)
+	nested := filepath.Join(project, "node_modules/nested")
+	write("nested/node_modules/platform/tool", elf)
+	for _, tt := range []struct {
+		name, script, wd string
+		deps             []string
+		perms            runplan.Permissions
+		want             []string
+	}{
+		{"nothing to go on", "node x.js", plain, []string{addon, library, nested}, runplan.Permissions{}, nil},
+		{"binding.gyp", "node x.js", gyp, nil, runplan.Permissions{}, []string{"--build-tools"}},
+		{"node-gyp in the script", "node check.js && node-gyp rebuild", plain, nil, runplan.Permissions{}, []string{"--build-tools"}},
+		{"a program in a dependency", "node x.js", plain, []string{addon, program}, runplan.Permissions{}, []string{"--exec-deps"}},
+		{"already granted", "node-gyp rebuild", gyp, []string{program}, runplan.Permissions{BuildTools: true, ExecDeps: true}, nil},
+	} {
+		if got := mayNeed(tt.script, tt.wd, allow.Layout{ProjectDir: project, DepDirs: tt.deps}, tt.perms); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestHomeWrite(t *testing.T) {
+	for output, want := range map[string]string{
+		"ENOENT: no such file or directory, mkdir '/home/sandbox/.cache'":               "~/.cache",
+		"Error: EROFS: read-only file system, open '/home/sandbox/.npm/x'\n    at open": "~/.npm/x",
+		"ENOENT: no such file or directory, open '/home/other/.cache'":                  "",
+		"read /home/sandbox/.cache": "",
+	} {
+		if got := homeWrite(output); got != want {
+			t.Errorf("homeWrite(%q) = %q, want %q", output, got, want)
 		}
 	}
 }

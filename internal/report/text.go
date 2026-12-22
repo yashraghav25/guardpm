@@ -287,6 +287,11 @@ func whatToDo(b *strings.Builder, p Package) {
 	switch {
 	case p.Verdict == VerdictViolation:
 		line("    ", fmt.Sprintf("No permission allows this, so approving it can't help. Treat it as malicious: remove it, and find out how it got into your dependencies (`npm ls %s` shows which of them pulls it in).", p.Name))
+	case p.TriedToWriteHome != "":
+		line("    ", fmt.Sprintf("It tried to write to %s in your home folder. Install scripts only get a read-only decoy home, so no approval makes this work. If it downloads something there (a browser, say), set \"allowScripts\": {%q: false} in package.json so guardpm skips its script, then run the package's own download command yourself, such as `npx cypress install` or `npx playwright install`.", p.TriedToWriteHome, p.Name))
+	case p.ApproveIsGuess:
+		line("    ", "guardpm saw nothing being refused: the script may have hidden the error. Packages like this one usually need the grant below, but it's a guess. If you trust it:")
+		b.WriteString("      " + p.Approve + "\n")
 	case p.Approve != "":
 		lead := map[Verdict]string{
 			VerdictNeedsApproval:       "If you trust it and it needs that, approve it:",

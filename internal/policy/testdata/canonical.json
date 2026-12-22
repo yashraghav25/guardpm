@@ -7,6 +7,7 @@
         "env": [
           "SHARP_IGNORE_GLOBAL_LIBVIPS"
         ],
+        "execDependencies": false,
         "execOwnFiles": false,
         "network": [
           "github.com",
@@ -25,6 +26,7 @@
       "permissions": {
         "buildTools": true,
         "env": [],
+        "execDependencies": false,
         "execOwnFiles": false,
         "network": [],
         "programs": []
@@ -44,6 +46,7 @@
       "permissions": {
         "buildTools": false,
         "env": [],
+        "execDependencies": false,
         "execOwnFiles": false,
         "network": [],
         "programs": []

@@ -7,6 +7,7 @@ import (
 
 	"github.com/yashraghav25/guardpm/internal/decide"
 	"github.com/yashraghav25/guardpm/internal/policy"
+	"github.com/yashraghav25/guardpm/internal/runlog"
 	"github.com/yashraghav25/guardpm/internal/sandbox"
 )
 
@@ -159,4 +160,32 @@ func TestNoPolicyChangesFromAnUntrustedLog(t *testing.T) {
 	}
 	mustContain(t, out, "Result: STOPPED (exit 1). Nothing about this run can be vouched for, so nothing was pinned.",
 		"Stopped: script routing mismatch")
+}
+
+func TestGuessedApprovalIsMarkedAsOne(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		deniedHost bool
+		want, not  string
+	}{
+		{"nothing refused", false, "but it's a guess. If you trust it: guardpm approve a --build-tools --exec-deps", "If you trust it and it needs that"},
+		{"a refused host is known", true, "If you trust it and it needs that, approve it: guardpm approve a --net x.example", "guess"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake()
+			f.project(nil, pkgSpec{name: "a", version: "1.0.0"})
+			f.shimLog = func(es []runlog.Entry) []runlog.Entry {
+				es[0].ExitCode, es[0].MayNeed = 1, []string{"--build-tools", "--exec-deps"}
+				return es
+			}
+			if tt.deniedHost {
+				f.denied("node_modules/a", "x.example")
+			}
+			_, out, _ := f.run(t)
+			mustContain(t, out, tt.want)
+			if strings.Contains(out, tt.not) {
+				t.Errorf("says %q:\n%s", tt.not, out)
+			}
+		})
+	}
 }

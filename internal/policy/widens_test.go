@@ -33,6 +33,7 @@ func TestWidens(t *testing.T) {
 		{"a new variable", func(p *Policy) { p.Packages["net"].Permissions.Env = []string{"TOKEN_B"} }, []string{"net"}},
 		{"build tools", func(p *Policy) { p.Packages["net"].Permissions.BuildTools = true }, []string{"net"}},
 		{"exec own files", func(p *Policy) { p.Packages["build"].Permissions.ExecOwnFiles = true }, []string{"build"}},
+		{"exec dependencies", func(p *Policy) { p.Packages["build"].Permissions.ExecDeps = true }, []string{"build"}},
 		{"a new package with permissions", func(p *Policy) {
 			p.AddPin("fresh", pin)
 			p.Packages["fresh"].Permissions.Network = []string{"a.example"}

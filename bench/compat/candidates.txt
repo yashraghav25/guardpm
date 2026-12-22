@@ -1,0 +1,11 @@
+@apollo/protobufjs @apollo/rover @biomejs/biome @bufbuild/buf @cdktf/node-pty-prebuilt-multiarch @datadog/native-appsec @datadog/pprof
+@fortawesome/fontawesome-free @google/genai @nestjs/core @netlify/esbuild @newrelic/native-metrics @openapitools/openapi-generator-cli @parcel/watcher
+@playwright/browser-chromium @prisma/client @prisma/engines @scarf/scarf @sentry/cli @sentry/profiling-node @serialport/bindings-cpp @swc/core
+@tailwindcss/oxide @tree-sitter-grammars/tree-sitter-yaml @vscode/ripgrep @whiskeysockets/baileys argon2 aws-crt bcrypt better-sqlite3 bufferutil bun
+canvas chromedriver classic-level core-js core-js-pure couchbase cpu-features cypress deasync dd-trace dtrace-provider electron electron-winstaller
+es5-ext esbuild ffmpeg-static ffi-napi fsevents gatsby geckodriver gifsicle gl grpc-tools highlight.js husky iconv iltorb isolated-vm
+java jpegtran-bin keytar kerberos leveldown lefthook libpq libxmljs2 lmdb lzma-native medium-zoom microtime mongodb-memory-server mozjpeg msgpackr-extract msw
+nan newrelic ngrok node-hid node-pty node-sass nodegit nodejieba nodemon nx odiff-bin onnxruntime-node optipng-bin ol-mapbox-style oracledb parse-server
+phantomjs-prebuilt pngquant-bin postinstall-postinstall pprof prisma protobufjs puppeteer re2 redis-memory-server ref-napi sass-embedded secp256k1
+segfault-handler selenium-webdriver serialport sharp simple-git-hooks snappy spawn-sync sqlite3 ssh2 styled-components supabase svelte-preprocess swagger-ui-react
+tldjs tree-sitter tree-sitter-json turbo unrs-resolver usb utf-8-validate utp-native vue-demi web3 wd workerd wrtc yarn youtube-dl-exec yorkie zeromq zopfli-node

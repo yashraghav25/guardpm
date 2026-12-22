@@ -236,6 +236,7 @@ your machine (host)
 | `packages.<name>.permissions.buildTools` | Boolean: whether compilers and build tools may be executed (D7) |
 | `packages.<name>.permissions.env` | List of extra environment variable names to pass through (D9) |
 | `packages.<name>.permissions.execOwnFiles` | Boolean: whether files inside the package's own folder may be executed (D7). Off by default. |
+| `packages.<name>.permissions.execDependencies` | Boolean: whether files shipped by the package's own dependencies may be executed (D7). Off by default. |
 | `packages.<name>.permissions.programs` | List of system programs beyond the default list, **by name** (D7, M17c). Empty by default. Shells, interpreters, compilers, network tools and privilege tools are refused when the file is loaded, as they are by `approve`. |
 | `packages.<name>.note` | Optional free text written by the human approver |
 
@@ -254,7 +255,7 @@ Permissions belong to the **package name**, not to a specific version. That's wh
 - Pins whose packages are no longer installed are removed automatically. Removal only ever narrows the policy.
 - With `--frozen-policy`, any automatic policy change counts as a failure (exit code 1), and the policy file is left untouched.
 
-**`guardpm approve <name> [--net HOST]… [--build-tools] [--exec-own] [--env NAME]… [--allow-program NAME]… [--note TEXT]`:**
+**`guardpm approve <name> [--net HOST]… [--build-tools] [--exec-own] [--exec-deps] [--env NAME]… [--allow-program NAME]… [--note TEXT]`:**
 - Adds the given grants to `<name>` and pins every currently installed `{version, integrity}` of that name.
 - It doesn't run anything. The next `guardpm ci` checks whether the grant is enough.
 - Running it again adds to the existing grants. Removing grants is done by editing the file by hand, which shows up as a reviewable diff.
@@ -359,6 +360,13 @@ The shim starts the inner sandbox. It's a nested bwrap, followed by guardpm's in
     - npm's `node-gyp-bin` folder and its `node-gyp/bin` folder
   - **Renames.** Write rules need Landlock ABI 2 (Linux 5.19+). Under ABI 1, restricting writes would refuse every rename between folders, so only program rules apply and `doctor` warns. Even under ABI 2, a missing REFER right would make `fs.renameSync` between folders fail with EXDEV, although `mv` falls back to copying.
   - **Fail closed.** `__exec` refuses to run anything without rules, and if any rule can't be set up, the script doesn't run (exit 126).
+  - **Changed after the compatibility run (December 2026,** [results](../README.md#tested-on-popular-npm-packages)**).** Of 50 popular packages with install scripts, 19 stayed blocked, most with no approval that could help, and two more passed but were broken (Prisma's engine, puppeteer's missing browser). So:
+    - **Script commands run without a grant:** `npm`, and any command in a `node_modules/.bin` folder on the script's `PATH` that is a `node` or `sh` script (`node-gyp-build`, `prebuild-install`, …). `node <file>` and `sh <file>` were always allowed and run the same code, so refusing the direct form protected nothing. `npm` leaves the never-allowed list for the same reason; what it downloads still needs a network grant. `npx` stays refused.
+    - **`execDependencies` (`--exec-deps`, off by default):** adds execute beneath the folders of the package's own `dependencies` and `optionalDependencies`, as the lockfile lists them. esbuild and others run a binary from their platform package.
+    - **Neither covers a package whose own scripts run in the same install.** Its script can rewrite its files, so they aren't what the lockfile pinned.
+    - **Guessed suggestions.** Some scripts hide the refusal behind an error of their own. When nothing refused shows, the report guesses `--build-tools` (a `binding.gyp`, or `node-gyp` in the script) or `--exec-deps` (a dependency with a program in it), and says it's a guess.
+    - **Writes to the home folder** (browsers downloaded to `~/.cache`) can't work in a read-only decoy home. The report says so, also as a warning when the script exits 0.
+    - **`/etc/os-release` and `/etc/alpine-release`** are visible, read-only. Prisma picks its engine by them, and without them installed one for the wrong OpenSSL.
   - **Reporting.** When a script fails, the shim reads its error output for executions Landlock refused (shell "Permission denied", node `spawn … EACCES`). It names the real file in the run log and the report, with the grant that would allow it (`--exec-own` for the package's own files, `--build-tools` for the toolchain). This only shapes the report, never what runs.
 
 **Namespaces:** the inner sandbox adds `--unshare-user --disable-userns`. Without it, M2 showed a script could create user namespaces and even start **its own bwrap sandbox** (P1b). With it, both are refused and the inner sandbox still starts (P1c). The outer sandbox must keep user namespaces available (D6). With bubblewrap older than 0.8.0, which lacks the option, the inner sandbox runs without it, and `doctor` and the report say this hardening is unavailable (D18, U2).
@@ -501,7 +509,7 @@ The outer sandbox follows the same rule, using the union of all `permissions.env
 |---|---|
 | `guardpm ci [--frozen-policy] [--json FILE] [--script-timeout DUR] [--plan]` | Clean install from the lockfile. `--plan` stops after phase 2 and prints each scripted package with its status and effective permissions. |
 | `guardpm install <pkg…> [same flags]` | Add dependencies with no package code running, then the same pipeline |
-| `guardpm approve <name> [--net HOST]… [--build-tools] [--exec-own] [--env NAME]… [--allow-program NAME]… [--note TEXT]` | Grant permissions and pin the installed versions |
+| `guardpm approve <name> [--net HOST]… [--build-tools] [--exec-own] [--exec-deps] [--env NAME]… [--allow-program NAME]… [--note TEXT]` | Grant permissions and pin the installed versions |
 | `guardpm doctor` | Check the environment: OS and kernel, bwrap present and version, unprivileged and nested user namespaces, the AppArmor restriction, Landlock ABI, node and npm versions and paths, **Node headers present for offline native builds (D6)**, not running as root, project not under `/mnt`. Every failed check comes with how to fix it. bwrap prints the same "No permissions to create new namespace" error whether Ubuntu's AppArmor restriction or a seccomp profile that blocks `clone(CLONE_NEWUSER)` caused it (for example inside a Docker container with its default profile; M2 P4c). So `doctor` reports the cause separately: it checks `kernel.apparmor_restrict_unprivileged_userns`, the `Seccomp:` line of `/proc/self/status`, and container markers. |
 | `sudo guardpm setup [--uninstall]` | One-time, privileged: on hosts that restrict unprivileged user namespaces, install (or remove) the AppArmor profile that lets bwrap create them (D18). On any other host, print "not needed" and change nothing. |
 | `guardpm version` | Print the version |

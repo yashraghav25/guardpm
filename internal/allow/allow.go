@@ -55,7 +55,7 @@ var Never = map[string]string{
 	"awk": "another interpreter (gawk can open network connections through /inet)", "gawk": "another interpreter with network access (/inet)",
 	"mawk": "another interpreter", "busybox": "contains every tool, network ones included",
 	"sudo": "privileges", "su": "privileges", "doas": "privileges", "pkexec": "privileges", "newgrp": "privileges",
-	"npm": "installs packages", "npx": "downloads and runs packages", "yarn": "installs packages", "pnpm": "installs packages",
+	"npm": "needs no grant: it's a node script, so it runs already", "npx": "downloads and runs packages", "yarn": "installs packages", "pnpm": "installs packages",
 }
 
 // required programs: without them no script can run at all, so failing to
@@ -95,12 +95,16 @@ type FS interface {
 	// for static binaries and non-ELF files (scripts: their #! interpreter
 	// is a program on the list in its own right).
 	Interpreter(p string) (string, error)
+	// Shebang is a script's #! line without the #!, "" for any other file.
+	Shebang(p string) string
+	List(dir string) []string
 }
 
 // Grants are the permissions that change the rules (policy.Permissions).
 type Grants struct {
 	BuildTools   bool
 	ExecOwnFiles bool
+	ExecDeps     bool
 	Programs     []string // by name (M17c); checked by policy.ValidProgram when the policy was loaded
 }
 
@@ -109,6 +113,13 @@ type Layout struct {
 	NodeDir    string // folder holding node
 	ProjectDir string
 	PackageDir string // the package's own folder: writable, and executable with ExecOwnFiles
+	// BinDirs are the node_modules/.bin folders on the script's PATH.
+	BinDirs []string
+	DepDirs []string
+	// RunningDirs are the folders of every package whose scripts run in this
+	// install. Each is writable by its own script, so what's in it isn't
+	// what the lockfile pinned, and it's never executable for another one.
+	RunningDirs []string
 }
 
 // Rules is a script's Landlock allowlist.
@@ -146,6 +157,11 @@ func For(fsys FS, g Grants, l Layout) (Rules, error) {
 	if g.ExecOwnFiles {
 		add(l.PackageDir)
 	}
+	if g.ExecDeps {
+		for _, d := range DepDirs(fsys, l) {
+			add(d)
+		}
+	}
 	for _, name := range g.Programs {
 		p, err := CheckProgram(fsys, l.NodeDir, name)
 		switch {
@@ -177,8 +193,67 @@ func For(fsys FS, g Grants, l Layout) (Rules, error) {
 		}
 		add(real)
 	}
+	for _, p := range scriptCommands(fsys, l) {
+		add(p)
+	}
 	r.Write = []string{l.PackageDir, "/tmp", "/dev/null"}
 	return r, nil
+}
+
+// scriptCommands are npm (for `npm run build`) and the commands in
+// node_modules/.bin that are node or sh scripts (node-gyp-build,
+// prebuild-install, ...). They need no grant: `node <file>` and `sh <file>`
+// run the same code, and are always allowed.
+func scriptCommands(fsys FS, l Layout) []string {
+	var out []string
+	if npm, err := fsys.Realpath(filepath.Join(l.NodeDir, "npm")); err == nil && fsys.IsExecutableFile(npm) && fsys.Shebang(npm) == "/usr/bin/env node" {
+		out = append(out, npm)
+	}
+	for _, dir := range l.BinDirs {
+		for _, name := range fsys.List(dir) {
+			real, err := fsys.Realpath(filepath.Join(dir, name))
+			if err != nil || !under(real, filepath.Join(l.ProjectDir, "node_modules")) || ownedByRunning(real, l) || !fsys.IsExecutableFile(real) {
+				continue
+			}
+			switch strings.Join(strings.Fields(fsys.Shebang(real)), " ") {
+			case "/usr/bin/env node", "/usr/bin/env sh", "/bin/sh", "/usr/bin/sh":
+				out = append(out, real)
+			}
+		}
+	}
+	return out
+}
+
+// DepDirs are the dependencies' folders --exec-deps makes executable. A
+// Landlock rule covers everything beneath a folder, so a dependency with a
+// running package nested inside it is left out too.
+func DepDirs(fsys FS, l Layout) []string {
+	var out []string
+	for _, dir := range l.DepDirs {
+		real, err := fsys.Realpath(dir)
+		if err != nil || !fsys.IsDir(real) ||
+			slices.ContainsFunc(l.RunningDirs, func(r string) bool { return under(r, real) }) {
+			continue
+		}
+		out = append(out, real)
+	}
+	return out
+}
+
+// ownedByRunning: p is part of a package whose scripts run in this install,
+// and not of one nested in its node_modules (a package of its own, which its
+// script can't write).
+func ownedByRunning(p string, l Layout) bool {
+	for _, r := range l.RunningDirs {
+		if under(p, r) && !strings.Contains(strings.TrimPrefix(p, r)+"/", "/node_modules/") {
+			return true
+		}
+	}
+	return false
+}
+
+func under(p, dir string) bool {
+	return p == dir || strings.HasPrefix(p, dir+"/")
 }
 
 // buildTools resolves the --build-tools programs: the toolchain, gcc's own
@@ -304,6 +379,7 @@ type Kind int
 const (
 	Other     Kind = iota // nothing guardpm offers: only the default programs run
 	OwnFile               // in the package's own folder: --exec-own
+	DepFile               // in a dependency's folder: --exec-deps
 	BuildTool             // a compiler or build tool: --build-tools
 	Program               // a system program: --allow-program <name>
 	Forbidden             // a program no grant allows (allow.Never, or setuid)
@@ -317,6 +393,9 @@ func Classify(fsys FS, l Layout, p string) (Kind, string) {
 	}
 	if (Rules{Exec: buildTools(fsys, l)}).Covers(p) {
 		return BuildTool, ""
+	}
+	if (Rules{Exec: DepDirs(fsys, l)}).Covers(p) {
+		return DepFile, ""
 	}
 	if fsys.IsSetID(p) || forbiddenAs(fsys, l.NodeDir, p) != "" {
 		return Forbidden, ""

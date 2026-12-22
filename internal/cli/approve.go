@@ -15,7 +15,7 @@ import (
 	"github.com/yashraghav25/guardpm/internal/policy"
 )
 
-const approveUsage = "usage: guardpm approve <name> [--net HOST]... [--build-tools] [--exec-own] [--env NAME]... [--allow-program NAME]... [--note TEXT]"
+const approveUsage = "usage: guardpm approve <name> [--net HOST]... [--build-tools] [--exec-own] [--exec-deps] [--env NAME]... [--allow-program NAME]... [--note TEXT]"
 
 // runApprove is `guardpm approve` (spec D5, M16): it grants permissions to a
 // package and pins its installed versions. It runs nothing; the next
@@ -136,14 +136,17 @@ func parseApprove(args []string) (approve.Request, error) {
 				return r, err
 			}
 			r.Note, r.NoteGiven = v, true
-		case "--build-tools", "--exec-own":
+		case "--build-tools", "--exec-own", "--exec-deps":
 			if arg != flag {
 				return r, fmt.Errorf("%s takes no value", flag)
 			}
-			if flag == "--build-tools" {
+			switch flag {
+			case "--build-tools":
 				r.Grant.BuildTools = true
-			} else {
+			case "--exec-own":
 				r.Grant.ExecOwnFiles = true
+			case "--exec-deps":
+				r.Grant.ExecDeps = true
 			}
 		default:
 			if strings.HasPrefix(arg, "-") {

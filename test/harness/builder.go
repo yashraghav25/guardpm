@@ -154,22 +154,41 @@ func (b *Builder) Pack(dir string) string {
 // Projects take it by name, like a fixture.
 func (b *Builder) Generate(name string, scripts map[string]string) string {
 	b.t.Helper()
+	return b.GeneratePackage(name, map[string]any{"scripts": scripts}, nil)
+}
+
+// GeneratePackage is Generate with any package.json fields, and files of its
+// own (path to content, all executable).
+func (b *Builder) GeneratePackage(name string, fields map[string]any, files map[string]string) string {
+	b.t.Helper()
 	stage := filepath.Join(b.work, "generated", name)
-	if err := os.MkdirAll(stage, 0o755); err != nil {
-		b.t.Fatal(err)
+	manifest := map[string]any{"name": name, "version": "1.0.0"}
+	for k, v := range fields {
+		manifest[k] = v
 	}
-	manifest, err := json.MarshalIndent(map[string]any{"name": name, "version": "1.0.0", "scripts": scripts}, "", "  ")
+	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(stage, "package.json"), manifest, 0o644); err != nil {
-		b.t.Fatal(err)
+	write := func(rel string, content []byte, mode os.FileMode) {
+		p := filepath.Join(stage, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			b.t.Fatal(err)
+		}
+		if err := os.WriteFile(p, content, mode); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+	write("package.json", data, 0o644)
+	for rel, content := range files {
+		write(rel, []byte(content), 0o755)
 	}
 	b.addProbe(stage)
 	if r := b.Npm(stage, "pack", "--ignore-scripts", "--silent", "--pack-destination", b.tarballs); r.Code != 0 {
 		b.t.Fatalf("harness: npm pack %s: exit %d\n%s", name, r.Code, r.Stderr)
 	}
 	tarball := filepath.Join(b.tarballs, name+"-1.0.0.tgz")
+	scripts, _ := fields["scripts"].(map[string]string)
 	b.catalog[name] = Fixture{Dir: name, Name: name, Version: "1.0.0", Kind: "generated", Scripts: scripts}
 	b.packed[name] = tarball
 	return tarball
